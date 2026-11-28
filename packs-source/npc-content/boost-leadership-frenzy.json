@@ -1,0 +1,160 @@
+{
+  "_key": "!items!bd6beb48cd075495",
+  "_id": "bd6beb48cd075495",
+  "name": "Frenzy",
+  "type": "feat",
+  "img": "icons/skills/social/diplomacy-handshake-blue.webp",
+  "system": {
+    "description": {
+      "value": "<p>When the creature gains the Charmed or Frightened condition, it can use its reaction to end that condition on itself. Frenzy then recharges on a 5–6.</p>",
+      "chat": "",
+      "unidentified": ""
+    },
+    "source": {
+      "custom": "Monster Forge NPC Content"
+    },
+    "type": {
+      "value": "monster",
+      "subtype": ""
+    },
+    "activities": {
+      "183e2ee668fa96a2": {
+        "_id": "183e2ee668fa96a2",
+        "type": "utility",
+        "name": "Frenzy",
+        "sort": 0,
+        "activation": {
+          "type": "reaction",
+          "value": 1,
+          "condition": "When the creature gains the Charmed or Frightened condition",
+          "override": true
+        },
+        "consumption": {
+          "targets": [
+            {
+              "type": "itemUses",
+              "value": "1",
+              "target": ""
+            }
+          ],
+          "scaling": {
+            "allowed": false
+          },
+          "spellSlot": false
+        },
+        "description": {
+          "value": "",
+          "chatFlavor": ""
+        },
+        "range": {
+          "units": "self",
+          "value": null,
+          "override": true
+        },
+        "target": {
+          "template": {
+            "contiguous": false,
+            "units": "ft",
+            "type": "",
+            "size": "",
+            "width": "",
+            "height": "",
+            "distance": "",
+            "direction": "",
+            "angle": "",
+            "stationary": false
+          },
+          "affects": {
+            "choice": false,
+            "type": "self",
+            "count": "1"
+          },
+          "override": true,
+          "prompt": true
+        }
+      }
+    },
+    "uses": {
+      "max": "1",
+      "spent": 0,
+      "recovery": [
+        {
+          "period": "recharge",
+          "type": "recoverAll",
+          "formula": "5"
+        }
+      ]
+    },
+    "identifier": "leadership-frenzy"
+  },
+  "effects": [],
+  "flags": {
+    "monster-forge": {
+      "generated": true,
+      "version": "1.14.0",
+      "setId": "library-source",
+      "kind": "boost",
+      "role": "boost",
+      "boostId": "leadership.frenzy",
+      "boostGroup": "leadership-condition-self",
+      "category": "leadership",
+      "defaultName": "Frenzy",
+      "customName": "",
+      "power": "strong",
+      "automation": "activity",
+      "exclusiveGroup": "leadership-condition-self",
+      "requirements": [],
+      "library": {
+        "kind": "boost",
+        "category": "leadership",
+        "categoryLabel": "Leadership",
+        "categoryIcon": "icons/skills/social/diplomacy-handshake-blue.webp",
+        "categoryDescription": "Support and command features.",
+        "categorySort": 7,
+        "group": "leadership-condition-self",
+        "groupLabel": "Self recovery",
+        "groupHelp": "Action-economy impact is called out in Review",
+        "groupSort": 2,
+        "sort": 56,
+        "boost": {
+          "id": "leadership.frenzy",
+          "name": "Frenzy",
+          "label": "Frenzy",
+          "summary": "Reaction when Charmed or Frightened; end that condition on itself; recharge 5–6.",
+          "description": "When the creature gains the Charmed or Frightened condition, it can use its reaction to end that condition on itself. Frenzy then recharges on a 5–6.",
+          "power": "strong",
+          "automation": "activity",
+          "activation": {
+            "type": "reaction",
+            "condition": "When the creature gains the Charmed or Frightened condition"
+          },
+          "uses": {
+            "max": "1",
+            "period": "recharge",
+            "formula": "5"
+          },
+          "impact": {
+            "recovery": "Ends Charmed or Frightened on itself",
+            "action": "Reaction; recharge 5–6"
+          },
+          "groupId": "leadership-condition-self",
+          "categoryId": "leadership",
+          "exclusiveGroup": "leadership-condition-self",
+          "rank": null,
+          "requirements": [],
+          "img": "icons/skills/social/diplomacy-handshake-blue.webp",
+          "target": {
+            "type": "self",
+            "count": "1",
+            "rangeUnits": "self"
+          }
+        },
+        "template": false,
+        "version": 2
+      }
+    },
+    "dae": {
+      "stackable": "noneName"
+    }
+  }
+}

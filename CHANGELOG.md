@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.14.0
+
+- Added the selectable **Steadfast Command** leadership feature: an action that lets one ally end Charmed or Frightened, once per Long Rest.
+- Added **Frenzy**: a reaction that lets the creature end Charmed or Frightened on itself, recharging on a 5–6.
+- Both features are NPC Item compendium entries with targeted D&D5e activities and use tracking.
+
 ## 1.13.1
 
 - Save cleared boost selections immediately so closing the dialog cannot restore previously generated boost items.
