@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.15.0
+
+- Expanded Steadfast Command into I–III ranks that affect one, two, or three allies; each ally can end Charmed or Frightened, or reroll a failed save against another detrimental effect with advantage.
+- Moved Frenzy into Saving Throws and added the same advantaged failed-save reroll option while retaining its Charmed/Frightened relief and 5–6 recharge.
+
 ## 1.14.0
 
 - Added the selectable **Steadfast Command** leadership feature: an action that lets one ally end Charmed or Frightened, once per Long Rest.

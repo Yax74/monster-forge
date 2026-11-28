@@ -3,10 +3,10 @@
   "_id": "bd6beb48cd075495",
   "name": "Frenzy",
   "type": "feat",
-  "img": "icons/skills/social/diplomacy-handshake-blue.webp",
+  "img": "icons/magic/defensive/shield-barrier-blue.webp",
   "system": {
     "description": {
-      "value": "<p>When the creature gains the Charmed or Frightened condition, it can use its reaction to end that condition on itself. Frenzy then recharges on a 5–6.</p>",
+      "value": "<p>When the creature is Charmed or Frightened, it can use its reaction to end one of those conditions on itself. Alternatively, when it fails a saving throw against another detrimental effect, it can use its reaction to reroll that saving throw with advantage. Frenzy recharges on a 5–6.</p>",
       "chat": "",
       "unidentified": ""
     },
@@ -26,7 +26,7 @@
         "activation": {
           "type": "reaction",
           "value": 1,
-          "condition": "When the creature gains the Charmed or Frightened condition",
+          "condition": "When Charmed or Frightened, or after failing a saving throw against another detrimental effect",
           "override": true
         },
         "consumption": {
@@ -85,48 +85,48 @@
         }
       ]
     },
-    "identifier": "leadership-frenzy"
+    "identifier": "boost-saves-frenzy"
   },
   "effects": [],
   "flags": {
     "monster-forge": {
       "generated": true,
-      "version": "1.14.0",
+      "version": "1.15.0",
       "setId": "library-source",
       "kind": "boost",
       "role": "boost",
-      "boostId": "leadership.frenzy",
-      "boostGroup": "leadership-condition-self",
-      "category": "leadership",
+      "boostId": "saves.frenzy",
+      "boostGroup": "saving-throw-response",
+      "category": "resilience",
       "defaultName": "Frenzy",
       "customName": "",
       "power": "strong",
       "automation": "activity",
-      "exclusiveGroup": "leadership-condition-self",
+      "exclusiveGroup": "saving-throw-response",
       "requirements": [],
       "library": {
         "kind": "boost",
-        "category": "leadership",
-        "categoryLabel": "Leadership",
-        "categoryIcon": "icons/skills/social/diplomacy-handshake-blue.webp",
-        "categoryDescription": "Support and command features.",
-        "categorySort": 7,
-        "group": "leadership-condition-self",
-        "groupLabel": "Self recovery",
-        "groupHelp": "Action-economy impact is called out in Review",
-        "groupSort": 2,
-        "sort": 56,
+        "category": "resilience",
+        "categoryLabel": "Saving Throws",
+        "categoryIcon": "icons/magic/defensive/shield-barrier-blue.webp",
+        "categoryDescription": "Broad bonuses or focused resilience.",
+        "categorySort": 3,
+        "group": "saving-throw-response",
+        "groupLabel": "Saving throw response",
+        "groupHelp": "A limited response to a condition or failed save",
+        "groupSort": 1,
+        "sort": 33,
         "boost": {
-          "id": "leadership.frenzy",
+          "id": "saves.frenzy",
           "name": "Frenzy",
           "label": "Frenzy",
-          "summary": "Reaction when Charmed or Frightened; end that condition on itself; recharge 5–6.",
-          "description": "When the creature gains the Charmed or Frightened condition, it can use its reaction to end that condition on itself. Frenzy then recharges on a 5–6.",
+          "summary": "Reaction; end Charmed/Frightened or reroll a failed save at advantage; recharge 5–6.",
+          "description": "When the creature is Charmed or Frightened, it can use its reaction to end one of those conditions on itself. Alternatively, when it fails a saving throw against another detrimental effect, it can use its reaction to reroll that saving throw with advantage. Frenzy recharges on a 5–6.",
           "power": "strong",
           "automation": "activity",
           "activation": {
             "type": "reaction",
-            "condition": "When the creature gains the Charmed or Frightened condition"
+            "condition": "When Charmed or Frightened, or after failing a saving throw against another detrimental effect"
           },
           "uses": {
             "max": "1",
@@ -134,15 +134,15 @@
             "formula": "5"
           },
           "impact": {
-            "recovery": "Ends Charmed or Frightened on itself",
-            "action": "Reaction; recharge 5–6"
+            "action": "Reaction; end a condition or reroll a failed save with advantage",
+            "recovery": "Recharge 5–6"
           },
-          "groupId": "leadership-condition-self",
-          "categoryId": "leadership",
-          "exclusiveGroup": "leadership-condition-self",
+          "groupId": "saving-throw-response",
+          "categoryId": "resilience",
+          "exclusiveGroup": "saving-throw-response",
           "rank": null,
           "requirements": [],
-          "img": "icons/skills/social/diplomacy-handshake-blue.webp",
+          "img": "icons/magic/defensive/shield-barrier-blue.webp",
           "target": {
             "type": "self",
             "count": "1",

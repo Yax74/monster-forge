@@ -120,7 +120,18 @@ const LEGACY_NAME_MAP = Object.freeze({
   "Nimble Dash": "movement.nimble-dash", "Fleet Footed": "movement.fleet-footed", "Cunning Action": "movement.cunning-action", "Skirmisher": "movement.skirmisher",
   "Flyby": "movement.flyby", "Wall Crawler": "movement.wall-crawler", "Arcane Blink": "movement.arcane-blink", "Void Step": "movement.void-step",
   "Master of Tactics": "leadership.master-tactics", "Tactical Guidance": "leadership.tactical-guidance", "Rally": "leadership.rally",
-  "Command Ally": "leadership.command-ally", "Command I": "leadership.command-1", "Command II": "leadership.command-2"
+  "Command Ally": "leadership.command-ally", "Command I": "leadership.command-1", "Command II": "leadership.command-2",
+  "Steadfast Command": "leadership.steadfast-command-1", "Steadfast Command I": "leadership.steadfast-command-1",
+  "Frenzy": "saves.frenzy"
+});
+
+const LEGACY_ID_MAP = Object.freeze({
+  "leadership.steadfast-command": "leadership.steadfast-command-1",
+  "leadership.frenzy": "saves.frenzy"
+});
+
+const LEGACY_GROUP_MAP = Object.freeze({
+  "leadership-condition-self": "saving-throw-response"
 });
 
 export function parseBoostVariant(name) {
@@ -144,12 +155,13 @@ export function normalizeBoostConfig(input = {}) {
   const selections = {};
   let legacyCount = Number(source.legacyCount) || 0;
   for (const [groupId, boostId] of Object.entries(stringMap(source.selections))) {
-    const entry = entryById.get(boostId);
-    if (entry?.groupId === groupId) selections[groupId] = boostId;
+    const entry = entryById.get(LEGACY_ID_MAP[boostId] ?? boostId);
+    if (entry?.groupId === (LEGACY_GROUP_MAP[groupId] ?? groupId)) selections[entry.groupId] = entry.id;
   }
   const legacySelections = new Set();
   for (const value of Array.isArray(source.selected) ? source.selected : []) {
-    const id = String(value ?? "").trim();
+    const rawId = String(value ?? "").trim();
+    const id = LEGACY_ID_MAP[rawId] ?? rawId;
     const entry = entryById.get(id);
     if (entry && !selections[entry.groupId]) selections[entry.groupId] = id;
     else if (id.startsWith("Compendium.")) legacySelections.add(id);
@@ -252,7 +264,8 @@ export function restoreBoostConfig(actor, fallback = {}) {
   const names = {};
   let legacyCount = 0;
   for (const item of generated) {
-    const id = itemFlag(item, "boostId") ?? LEGACY_NAME_MAP[item?.name];
+    const storedId = itemFlag(item, "boostId");
+    const id = LEGACY_ID_MAP[storedId] ?? storedId ?? LEGACY_NAME_MAP[item?.name];
     const entry = entryById.get(id);
     if (!entry) {
       legacyCount += 1;

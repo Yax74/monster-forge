@@ -1,12 +1,12 @@
 {
-  "_key": "!items!2e130cfe271598cc",
-  "_id": "2e130cfe271598cc",
-  "name": "Steadfast Command",
+  "_key": "!items!2027dc247900fdda",
+  "_id": "2027dc247900fdda",
+  "name": "Steadfast Command II",
   "type": "feat",
   "img": "icons/skills/social/diplomacy-handshake-blue.webp",
   "system": {
     "description": {
-      "value": "<p>As an action, the creature chooses one ally within 30 feet that can see or hear it. The ally ends the Charmed or Frightened condition on itself. Steadfast Command recharges after a Long Rest.</p>",
+      "value": "<p>As an action, the creature chooses up to 2 allies within 30 feet that can see or hear it. Each target can end the Charmed or Frightened condition on itself, or reroll one saving throw it failed against another detrimental effect, with advantage. Steadfast Command II recharges after a Long Rest.</p>",
       "chat": "",
       "unidentified": ""
     },
@@ -18,10 +18,10 @@
       "subtype": ""
     },
     "activities": {
-      "7425a7cc1e085005": {
-        "_id": "7425a7cc1e085005",
+      "45c4f03176b580dd": {
+        "_id": "45c4f03176b580dd",
         "type": "utility",
-        "name": "Steadfast Command",
+        "name": "Steadfast Command II",
         "sort": 0,
         "activation": {
           "type": "action",
@@ -67,7 +67,7 @@
           "affects": {
             "choice": false,
             "type": "ally",
-            "count": "1"
+            "count": "2"
           },
           "override": true,
           "prompt": true
@@ -84,22 +84,22 @@
         }
       ]
     },
-    "identifier": "leadership-steadfast-command"
+    "identifier": "boost-leadership-steadfast-command-2"
   },
   "effects": [],
   "flags": {
     "monster-forge": {
       "generated": true,
-      "version": "1.14.0",
+      "version": "1.15.0",
       "setId": "library-source",
       "kind": "boost",
       "role": "boost",
-      "boostId": "leadership.steadfast-command",
+      "boostId": "leadership.steadfast-command-2",
       "boostGroup": "leadership-condition-ally",
       "category": "leadership",
-      "defaultName": "Steadfast Command",
+      "defaultName": "Steadfast Command II",
       "customName": "",
-      "power": "strong",
+      "power": "major",
       "automation": "activity",
       "exclusiveGroup": "leadership-condition-ally",
       "requirements": [],
@@ -112,16 +112,16 @@
         "categorySort": 7,
         "group": "leadership-condition-ally",
         "groupLabel": "Condition relief",
-        "groupHelp": "Action-economy impact is called out in Review",
+        "groupHelp": "Choose one rank of Steadfast Command",
         "groupSort": 1,
-        "sort": 55,
+        "sort": 57,
         "boost": {
-          "id": "leadership.steadfast-command",
-          "name": "Steadfast Command",
-          "label": "Steadfast Command",
-          "summary": "Action; one ally ends Charmed or Frightened; recharges after a Long Rest.",
-          "description": "As an action, the creature chooses one ally within 30 feet that can see or hear it. The ally ends the Charmed or Frightened condition on itself. Steadfast Command recharges after a Long Rest.",
-          "power": "strong",
+          "id": "leadership.steadfast-command-2",
+          "name": "Steadfast Command II",
+          "label": "Steadfast Command II",
+          "summary": "Action; up to 2 allies end Charmed or Frightened or reroll a failed save at advantage; 1/Long Rest.",
+          "description": "As an action, the creature chooses up to 2 allies within 30 feet that can see or hear it. Each target can end the Charmed or Frightened condition on itself, or reroll one saving throw it failed against another detrimental effect, with advantage. Steadfast Command II recharges after a Long Rest.",
+          "power": "major",
           "automation": "activity",
           "activation": {
             "type": "action"
@@ -131,17 +131,17 @@
             "period": "lr"
           },
           "impact": {
-            "action": "Ends Charmed or Frightened on one ally"
+            "action": "Condition relief or advantaged saving throw reroll for 2 allyies"
           },
           "groupId": "leadership-condition-ally",
           "categoryId": "leadership",
           "exclusiveGroup": "leadership-condition-ally",
-          "rank": null,
+          "rank": 2,
           "requirements": [],
           "img": "icons/skills/social/diplomacy-handshake-blue.webp",
           "target": {
             "type": "ally",
-            "count": "1",
+            "count": "2",
             "range": 30,
             "rangeUnits": "ft"
           }

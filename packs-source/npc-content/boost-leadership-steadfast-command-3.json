@@ -1,0 +1,157 @@
+{
+  "_key": "!items!e59e220145e9ab64",
+  "_id": "e59e220145e9ab64",
+  "name": "Steadfast Command III",
+  "type": "feat",
+  "img": "icons/skills/social/diplomacy-handshake-blue.webp",
+  "system": {
+    "description": {
+      "value": "<p>As an action, the creature chooses up to 3 allies within 30 feet that can see or hear it. Each target can end the Charmed or Frightened condition on itself, or reroll one saving throw it failed against another detrimental effect, with advantage. Steadfast Command III recharges after a Long Rest.</p>",
+      "chat": "",
+      "unidentified": ""
+    },
+    "source": {
+      "custom": "Monster Forge NPC Content"
+    },
+    "type": {
+      "value": "monster",
+      "subtype": ""
+    },
+    "activities": {
+      "973c493a796ec647": {
+        "_id": "973c493a796ec647",
+        "type": "utility",
+        "name": "Steadfast Command III",
+        "sort": 0,
+        "activation": {
+          "type": "action",
+          "value": 1,
+          "condition": "",
+          "override": true
+        },
+        "consumption": {
+          "targets": [
+            {
+              "type": "itemUses",
+              "value": "1",
+              "target": ""
+            }
+          ],
+          "scaling": {
+            "allowed": false
+          },
+          "spellSlot": false
+        },
+        "description": {
+          "value": "",
+          "chatFlavor": ""
+        },
+        "range": {
+          "units": "ft",
+          "value": 30,
+          "override": true
+        },
+        "target": {
+          "template": {
+            "contiguous": false,
+            "units": "ft",
+            "type": "",
+            "size": "",
+            "width": "",
+            "height": "",
+            "distance": "",
+            "direction": "",
+            "angle": "",
+            "stationary": false
+          },
+          "affects": {
+            "choice": false,
+            "type": "ally",
+            "count": "3"
+          },
+          "override": true,
+          "prompt": true
+        }
+      }
+    },
+    "uses": {
+      "max": "1",
+      "spent": 0,
+      "recovery": [
+        {
+          "period": "lr",
+          "type": "recoverAll"
+        }
+      ]
+    },
+    "identifier": "boost-leadership-steadfast-command-3"
+  },
+  "effects": [],
+  "flags": {
+    "monster-forge": {
+      "generated": true,
+      "version": "1.15.0",
+      "setId": "library-source",
+      "kind": "boost",
+      "role": "boost",
+      "boostId": "leadership.steadfast-command-3",
+      "boostGroup": "leadership-condition-ally",
+      "category": "leadership",
+      "defaultName": "Steadfast Command III",
+      "customName": "",
+      "power": "major",
+      "automation": "activity",
+      "exclusiveGroup": "leadership-condition-ally",
+      "requirements": [],
+      "library": {
+        "kind": "boost",
+        "category": "leadership",
+        "categoryLabel": "Leadership",
+        "categoryIcon": "icons/skills/social/diplomacy-handshake-blue.webp",
+        "categoryDescription": "Support and command features.",
+        "categorySort": 7,
+        "group": "leadership-condition-ally",
+        "groupLabel": "Condition relief",
+        "groupHelp": "Choose one rank of Steadfast Command",
+        "groupSort": 1,
+        "sort": 58,
+        "boost": {
+          "id": "leadership.steadfast-command-3",
+          "name": "Steadfast Command III",
+          "label": "Steadfast Command III",
+          "summary": "Action; up to 3 allies end Charmed or Frightened or reroll a failed save at advantage; 1/Long Rest.",
+          "description": "As an action, the creature chooses up to 3 allies within 30 feet that can see or hear it. Each target can end the Charmed or Frightened condition on itself, or reroll one saving throw it failed against another detrimental effect, with advantage. Steadfast Command III recharges after a Long Rest.",
+          "power": "major",
+          "automation": "activity",
+          "activation": {
+            "type": "action"
+          },
+          "uses": {
+            "max": "1",
+            "period": "lr"
+          },
+          "impact": {
+            "action": "Condition relief or advantaged saving throw reroll for 3 allyies"
+          },
+          "groupId": "leadership-condition-ally",
+          "categoryId": "leadership",
+          "exclusiveGroup": "leadership-condition-ally",
+          "rank": 3,
+          "requirements": [],
+          "img": "icons/skills/social/diplomacy-handshake-blue.webp",
+          "target": {
+            "type": "ally",
+            "count": "3",
+            "range": 30,
+            "rangeUnits": "ft"
+          }
+        },
+        "template": false,
+        "version": 2
+      }
+    },
+    "dae": {
+      "stackable": "noneName"
+    }
+  }
+}
