@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.16.1
+
+- Clarified the public cooldown notes as encounter estimates without exposing the internal planning horizon.
+
 ## 1.16.0
 
 - Added Bonus Action, Reaction, Legendary Action, and 2014 Lair Action profiles that allocate shares of one FoF DPR target alongside the main Multiattack routine.
