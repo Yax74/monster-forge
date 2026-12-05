@@ -142,7 +142,7 @@ async function buildContext(actor, config, isNewNpc = false) {
   const boostConfig = normalizeBoostConfig(config.boosts);
   const recommendedBoosts = recommendBoosts({ role: config.foundation.role, tier: config.foundation.tier });
   const boostCatalog = getBoostCatalog();
-  const contentGroups = [...getAvailableContent(boostConfig, recommendedBoosts).reduce((groups, entry) => {
+  const contentGroups = [...getAvailableContent(boostConfig, recommendedBoosts, config.selectedContent ?? []).reduce((groups, entry) => {
     const key = entry.groupKey;
     const group = groups.get(key) ?? {
       id: key, label: entry.groupLabel, section: entry.section,
@@ -503,7 +503,7 @@ function benchmarkStatus(value, target, tolerance, label) {
 }
 
 function buildForgePlan(config, actor) {
-  const { newNpc: _newNpc, selectedContent: _selectedContent, ...forgeConfig } = config;
+  const { newNpc: _newNpc, ...forgeConfig } = config;
   config = forgeConfig;
   const enteredExistingDpr = config.existingDpr;
   const existingEstimate = estimateExistingDpr(actor);
@@ -520,6 +520,7 @@ function buildForgePlan(config, actor) {
     ...config,
     foundation: foundation.config
   }, effectiveProfile, foundation.final);
+  plan.config.selectedContent = [...(config.selectedContent ?? [])];
   // Keep the blank/automatic state in client defaults and profiles; the per-actor estimate is exposed separately on the plan.
   plan.config.existingDpr = enteredExistingDpr;
   plan.foundation = foundation;
@@ -1135,6 +1136,7 @@ export async function openForge(targetActor = null) {
     if (!actor.isOwner) throw new Error(`You do not have permission to edit ${actor.name}.`);
 
     const saved = await getSavedDefaults();
+    const actorForgeConfig = actor.getFlag(MODULE_ID, "forgeConfig");
     const actorFoundation = actor.getFlag(MODULE_ID, "foundation")?.config;
     const importedSpecies = generatorSpecies(actor);
     const identitySpecies = actor.flags?.[MODULE_ID]?.identity?.species
@@ -1147,9 +1149,11 @@ export async function openForge(targetActor = null) {
       : actorSpeciesKey
         ? { ...(saved.foundation ?? {}), species: actorSpeciesKey }
         : saved.foundation;
-    const remembered = rememberedFoundation
-      ? { ...saved, foundation: rememberedFoundation }
-      : saved;
+    const remembered = actorForgeConfig
+      ? { ...saved, ...actorForgeConfig, foundation: { ...(saved.foundation ?? {}), ...(actorForgeConfig.foundation ?? {}) } }
+      : rememberedFoundation
+        ? { ...saved, foundation: rememberedFoundation }
+        : saved;
     let config = mergeDefaults(remembered, actorCr(actor));
     config.foundation = normalizeFoundationConfig(config);
     // Existing generated boosts are a migration aid for actors forged before
@@ -1159,7 +1163,7 @@ export async function openForge(targetActor = null) {
     if (!Object.hasOwn(saved.boosts ?? {}, "selections")) {
       config.boosts = restoreBoostConfig(actor, config.boosts);
     }
-    if (config.followCrAttacks) config = applyRecommendedAttacks(config, config.cr);
+    if (!actorForgeConfig && config.followCrAttacks) config = applyRecommendedAttacks(config, config.cr);
     const context = await buildContext(actor, config);
     const render = foundry.applications.handlebars?.renderTemplate ?? globalThis.renderTemplate;
     const content = await render(`modules/${MODULE_ID}/templates/forge-dialog.hbs`, context);
@@ -1277,6 +1281,8 @@ async function getSavedDefaults() {
 
 function clientDefaultsFrom(config) {
   const defaults = structuredClone(config);
+  // Content picks belong to the current NPC, not to every later forge session.
+  delete defaults.selectedContent;
   // Optional attack renames belong to the current forge session or an
   // explicitly saved profile, not the global client defaults.
   if (defaults.primary) defaults.primary.name = "";
@@ -1397,7 +1403,7 @@ function plainDescription(item) {
   return holder.textContent?.trim().replace(/\s+/g, " ") ?? "";
 }
 
-function getAvailableContent(boostConfig = {}, recommendedBoosts = []) {
+function getAvailableContent(boostConfig = {}, recommendedBoosts = [], selectedContent = []) {
   const entries = [];
   for (const item of compendiumLibraryItems) {
     const library = item.getFlag(MODULE_ID, "library");
@@ -1439,7 +1445,7 @@ function getAvailableContent(boostConfig = {}, recommendedBoosts = []) {
       boostGroup,
       selectionName: isBoost ? `boosts.selection.${boostGroup}` : "content.items",
       selectionValue: isBoost ? boostId : item.uuid,
-      selected: isBoost ? boostConfig.selections?.[boostGroup] === boostId : false,
+      selected: isBoost ? boostConfig.selections?.[boostGroup] === boostId : selectedContent.includes(item.uuid),
       customName: isBoost ? boostConfig.names?.[boostGroup] ?? "" : "",
       recommended: isBoost && recommendedBoosts.includes(boostId),
       description: plainDescription(item) || boost.description || boost.summary || "",

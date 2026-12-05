@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.15.3
+
+- Save the complete forge setup on each NPC and restore it when reopening Monster Forge, including selected compendium actions and traits, build settings, attacks, and foundation choices.
+- Keep per-NPC content picks out of global defaults so editing one creature does not preselect its traits for other creatures.
+- Include the saved forge setup in apply rollback and Undo.
+
 ## 1.15.2
 
 - Added Burning as a Midi-QOL damage-over-time rider: failed initial save applies the effect, it deals 1d6 fire damage at the end of each turn, and a successful repeat save ends it.

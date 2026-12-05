@@ -343,6 +343,7 @@ export async function applyPlan(actor, plan) {
   const previousLegacyOperation = replacing && sections.attacks
     ? actor.getFlag("world", "monsterForgeData") ?? null
     : null;
+  const previousForgeConfig = actor.getFlag(MODULE_ID, "forgeConfig") ?? null;
   const foundationUpdate = buildFoundationActorUpdate(actor, plan.foundation, sections);
   const includedBoosts = sections.boosts ? plan.boosts?.selected ?? [] : [];
   const includedContent = sections.content ? plan.contentItems ?? [] : [];
@@ -350,7 +351,8 @@ export async function applyPlan(actor, plan) {
     || includedBoosts.length > 0
     || includedContent.length > 0
     || priorItems.length > 0
-    || Object.keys(foundationUpdate).length > 0;
+    || Object.keys(foundationUpdate).length > 0
+    || JSON.stringify(previousForgeConfig) !== JSON.stringify(plan.config);
   if (!hasChanges) {
     throw new Error("The enabled sections do not currently have anything to apply.");
   }
@@ -405,6 +407,7 @@ export async function applyPlan(actor, plan) {
       await actor.setFlag(MODULE_ID, FOUNDATION_FLAG, foundationFlagData(plan.foundation, sections));
       foundationFlagUpdated = true;
     }
+    await actor.setFlag(MODULE_ID, "forgeConfig", clone(plan.config));
 
     const operation = {
       timestamp: Date.now(),
@@ -419,6 +422,7 @@ export async function applyPlan(actor, plan) {
       operation.previousActorValues = previousActorValues;
       operation.previousFoundation = previousFoundation;
     }
+    operation.previousForgeConfig = previousForgeConfig;
     await actor.setFlag(MODULE_ID, LAST_OPERATION_FLAG, operation);
     if (previousLegacyOperation) {
       await actor.unsetFlag("world", "monsterForgeData").catch((error) => {
@@ -442,6 +446,7 @@ export async function applyPlan(actor, plan) {
     }
     if (actorUpdated) await actor.update(restoreUpdate(previousActorValues)).catch(() => {});
     if (foundationFlagUpdated) await restoreFoundationFlag(actor, previousFoundation).catch(() => {});
+    await restoreForgeConfig(actor, previousForgeConfig).catch(() => {});
     if (priorDeleted) await restoreItems(actor, priorData).catch(() => {});
     throw error;
   }
@@ -460,6 +465,9 @@ export async function undoLastOperation(actor) {
   if (Object.hasOwn(operation, "previousFoundation")) {
     await restoreFoundationFlag(actor, operation.previousFoundation);
   }
+  if (Object.hasOwn(operation, "previousForgeConfig")) {
+    await restoreForgeConfig(actor, operation.previousForgeConfig);
+  }
   if (operation.previousLegacyOperation) {
     await actor.setFlag("world", "monsterForgeData", operation.previousLegacyOperation);
   }
@@ -470,6 +478,11 @@ export async function undoLastOperation(actor) {
     restored: restored.length,
     actorRestored: Object.keys(actorRestore).length > 0
   };
+}
+
+async function restoreForgeConfig(actor, value) {
+  if (value === null || value === undefined) await actor.unsetFlag(MODULE_ID, "forgeConfig");
+  else await actor.setFlag(MODULE_ID, "forgeConfig", value);
 }
 
 export async function removeGeneratedItems(actor) {

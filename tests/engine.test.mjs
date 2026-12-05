@@ -970,6 +970,7 @@ test("replace and undo touch only generated items", async () => {
   assert.equal(getGeneratedItems(actor).length, 3);
   assert.ok(getGeneratedItems(actor).some((item) => item.name === "Perfect Readiness"));
   assert.equal(actor.getFlag("world", "monsterForgeData"), undefined);
+  assert.deepEqual(actor.getFlag(MODULE_ID, "forgeConfig"), plan.config);
 
   const undone = await undoLastOperation(actor);
   assert.equal(undone.undone, true);
@@ -977,6 +978,7 @@ test("replace and undo touch only generated items", async () => {
   assert.ok(actor.items.has("old-forge"));
   assert.equal(getGeneratedItems(actor).length, 1);
   assert.deepEqual(actor.getFlag("world", "monsterForgeData"), legacyOperation);
+  assert.equal(actor.getFlag(MODULE_ID, "forgeConfig"), undefined);
 
   const appendPlan = buildDamagePlan({
     cr: "2",
