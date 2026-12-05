@@ -1160,7 +1160,7 @@ export async function openForge(targetActor = null) {
     // Monster Forge remembered client selections. Once the setting contains
     // an explicit selection map (including an empty one), the user's saved
     // choice is authoritative and clearing boosts must stay cleared.
-    if (!Object.hasOwn(saved.boosts ?? {}, "selections")) {
+    if (!Object.hasOwn(actorForgeConfig?.boosts ?? saved.boosts ?? {}, "selections")) {
       config.boosts = restoreBoostConfig(actor, config.boosts);
     }
     if (!actorForgeConfig && config.followCrAttacks) config = applyRecommendedAttacks(config, config.cr);

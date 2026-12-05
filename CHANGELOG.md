@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.15.4
+
+- Keep an NPC's saved boost selections authoritative when restoring its forge profile, even if the current user's global defaults predate boost selection maps.
+
 ## 1.15.3
 
 - Save the complete forge setup on each NPC and restore it when reopening Monster Forge, including selected compendium actions and traits, build settings, attacks, and foundation choices.
