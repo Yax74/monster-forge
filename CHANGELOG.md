@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.15.1
+
+- Restored vertical scrolling in the single Monster Forge dialog scroll area by correcting the overflow axis in the Alchemy-style theme.
+
 ## 1.15.0
 
 - Expanded Steadfast Command into I–III ranks that affect one, two, or three allies; each ally can end Charmed or Frightened, or reroll a failed save against another detrimental effect with advantage.
