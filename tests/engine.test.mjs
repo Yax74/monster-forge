@@ -14,7 +14,7 @@ import {
   suggestedSaveDc,
   targetDpr
 } from "../scripts/engine.js";
-import { buildMultiattackItem, buildWeaponItem } from "../scripts/item-builder.js";
+import { buildMultiattackItem, buildOtherActionItem, buildWeaponItem } from "../scripts/item-builder.js";
 import {
   applyFoundationPlan,
   applyPlan,
@@ -474,7 +474,7 @@ test("normalizes stale or invalid saved form values", () => {
   assert.equal(config.foundation.role, "balanced");
   assert.equal(config.foundation.manage.hp, true);
   assert.equal(config.foundation.overrides.abilities.str, "");
-  assert.deepEqual(config.sections, { build: true, foundation: true, boosts: true, attacks: true, content: true });
+  assert.deepEqual(config.sections, { build: true, foundation: true, boosts: true, attacks: true, content: true, otherActions: true });
   assert.equal(config.secondaryMode, "combined");
   assert.equal(config.splitPrimary, 95);
   assert.equal(config.primary.count, 20);
@@ -494,7 +494,7 @@ test("preserves independently disabled section defaults", () => {
     sections: { foundation: false, attacks: false },
     secondaryMode: "alternative"
   });
-  assert.deepEqual(config.sections, { build: true, foundation: false, boosts: true, attacks: false, content: true });
+  assert.deepEqual(config.sections, { build: true, foundation: false, boosts: true, attacks: false, content: true, otherActions: true });
   assert.equal(config.secondaryMode, "alternative");
 });
 
@@ -603,6 +603,39 @@ test("budgets alternative attacks separately instead of adding their DPR", () =>
   );
 });
 
+test("shares the FoF DPR target with optional actions and accounts for cooldown frequency", () => {
+  const plan = buildDamagePlan({
+    cr: "5",
+    sections: { otherActions: true },
+    otherActions: { bonus: { enabled: true, share: 20, die: 6, targets: 1, cooldown: "shortRest", uses: 1 } }
+  }, { abilityMods: { str: 3 }, proficiency: 3 });
+  assert.equal(plan.otherActions.bonus.targetDpr, 7);
+  assert.equal(plan.otherActions.bonus.expectedUsesPerRound, 0.33);
+  assert.equal(plan.otherActions.bonus.dice, 6);
+  assert.equal(plan.otherActions.bonus.averagePerRound, 7);
+  assert.equal(plan.weaponBudget, 28);
+
+  const disabled = buildDamagePlan({
+    cr: "5",
+    sections: { otherActions: false },
+    otherActions: { bonus: { enabled: true, share: 20 } }
+  }, { abilityMods: { str: 3 }, proficiency: 3 });
+  assert.deepEqual(disabled.otherActions, {});
+  assert.equal(disabled.weaponBudget, 35);
+});
+
+test("Review excludes attack and tertiary damage when Attacks is switched off", () => {
+  const plan = buildDamagePlan({
+    cr: "3",
+    sections: { attacks: false, otherActions: true },
+    tertiary: { enabled: true, dice: 4, die: 12, usesPerRound: 1 },
+    otherActions: { bonus: { enabled: true, share: 20, cooldown: "atWill" } }
+  });
+  assert.equal(plan.tertiaryAverage, 0);
+  assert.equal(plan.weaponAchieved, 0);
+  assert.equal(plan.generatedAchieved, plan.otherActionAchieved);
+});
+
 test("writes standard Multiattack descriptions for combined and alternative routines", () => {
   const createdWeapons = [
     { uuid: "Actor.test.Item.sword", name: "Longsword" },
@@ -636,6 +669,46 @@ test("writes standard Multiattack descriptions for combined and alternative rout
   }, { abilityMods: { str: 4, dex: 4 }, proficiency: 3 });
   const unevenAlternative = buildMultiattackItem(unevenAlternativePlan, createdWeapons, options);
   assert.match(unevenAlternative.system.description.value, /two attacks with its .*Longsword.* or one attack with its .*Longbow/);
+});
+
+test("builds native alternative and 2014 lair action Items with cooldowns and areas", () => {
+  const plan = buildDamagePlan({
+    cr: "5",
+    otherActions: { lair: { enabled: true, name: "Lightning Spires", share: 10, area: "sphere", areaSize: 15, targets: 2, saveAbility: "dex", cooldown: "recharge", recharge: 5 } }
+  }, { abilityMods: { dex: 3 }, proficiency: 3 });
+  const item = buildOtherActionItem(plan.otherActions.lair, "lair", plan, {
+    setId: "test-set", idFactory: (() => { let n = 0; return () => `lair-${++n}`; })()
+  });
+  const activity = Object.values(item.system.activities)[0];
+  assert.equal(item.flags[MODULE_ID].kind, "other-action");
+  assert.equal(item.flags[MODULE_ID].role, "lair");
+  assert.equal(activity.activation.type, "lair");
+  assert.equal(activity.target.template.type, "sphere");
+  assert.equal(activity.target.template.size, "15");
+  assert.equal(activity.damage.onSave, "half");
+  assert.equal(item.system.uses.recovery[0].period, "recharge");
+  assert.match(item.system.description.value, /initiative count 20 \(losing initiative ties\)/);
+
+  const alternative = buildOtherActionItem({ ...plan.otherActions.lair, name: "Breath Weapon" }, "action", plan, {
+    setId: "test-set", idFactory: () => "alt"
+  });
+  assert.equal(Object.values(alternative.system.activities)[0].activation.type, "action");
+  assert.match(alternative.system.description.value, /instead of Multiattack/);
+
+  const attack = buildOtherActionItem({
+    ...plan.otherActions.lair,
+    name: "Claw Follow-Up",
+    resolution: "attack",
+    attackAbility: "str",
+    attackRange: "melee",
+    range: 5,
+    area: "none"
+  }, "bonus", plan, { setId: "test-set", idFactory: () => "bonus-attack" });
+  const attackActivity = Object.values(attack.system.activities)[0];
+  assert.equal(attackActivity.type, "attack");
+  assert.equal(attackActivity.activation.type, "bonus");
+  assert.equal(attackActivity.attack.ability, "str");
+  assert.equal(attackActivity.damage.parts[0].bonus, "@abilities.str.mod");
 });
 
 test("reports when tertiary damage exceeds the entire target", () => {
@@ -732,6 +805,7 @@ test("offers the full standard condition set and automates Burning as Midi-QOL d
     accuracyMode: "cr",
     saveDcMode: "cr",
     riderAutomation: "midi",
+    burningDamage: { dice: 2, die: 8, timing: "start" },
     secondaryEnabled: false,
     primary: { count: 3, weaponKey: "longsword", rider: "burning", saveAbility: "dex" }
   }, { abilityMods: { str: 4 }, proficiency: 3 });
@@ -745,14 +819,14 @@ test("offers the full standard condition set and automates Burning as Midi-QOL d
   const attack = Object.values(item.system.activities).find((entry) => entry.type === "attack");
 
   assert.deepEqual(item.effects[0].statuses, []);
-  assert.match(overtime, /turn=end/);
-  assert.match(overtime, /damageRoll=1d6/);
+  assert.match(overtime, /turn=start/);
+  assert.match(overtime, /damageRoll=2d8/);
   assert.match(overtime, /damageType=fire/);
   assert.match(overtime, /saveAbility=dex/);
   assert.match(overtime, new RegExp(`saveDC=${plan.suggestedSaveDc}`));
   assert.match(overtime, /saveCount=1-/);
   assert.equal(attack.midiProperties.triggeredActivityTargets, "hitTargets");
-  assert.match(item.system.description.value, /end of each of the target's turns/);
+  assert.match(item.system.description.value, /start of each of the target's turns/);
 });
 
 test("extracts actor audit stats and excludes generated items from existing offense", () => {

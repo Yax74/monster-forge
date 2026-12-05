@@ -1,6 +1,6 @@
 export const MODULE_ID = "monster-forge";
 export const MODULE_TITLE = "Monster Forge";
-export const MODULE_VERSION = "1.15.4";
+export const MODULE_VERSION = "1.16.0";
 
 /**
  * Baseline statistics from the published Forge of Foes monster statistics
@@ -395,7 +395,8 @@ export const DEFAULTS = Object.freeze({
     foundation: true,
     boosts: true,
     attacks: true,
-    content: true
+    content: true,
+    otherActions: true
   },
   foundation: {
     mode: "apply",
@@ -437,6 +438,7 @@ export const DEFAULTS = Object.freeze({
   accuracyMode: "cr",
   saveDcMode: "cr",
   riderAutomation: "midi",
+  burningDamage: { dice: 1, die: 6, timing: "end" },
   applyMode: "replace",
   splitPrimary: 60,
   secondaryEnabled: false,
@@ -477,5 +479,12 @@ export const DEFAULTS = Object.freeze({
     usesPerRound: 1,
     saveAbility: "none",
     dcAbility: "con"
+  },
+  otherActions: {
+    action: { enabled: false, name: "Alternative Action", share: 10, dice: 1, die: 6, damageType: "fire", usesPerRound: 1, targets: 2, area: "sphere", areaSize: 10, resolution: "automatic", attackAbility: "str", attackRange: "melee", range: 5, saveAbility: "none", saveSuccess: "half", dcAbility: "con", cooldown: "atWill", recharge: 5, uses: 1, legendaryCost: 1 },
+    bonus: { enabled: false, name: "Bonus Action", share: 10, dice: 1, die: 6, damageType: "force", usesPerRound: 1, targets: 1, area: "none", areaSize: 10, resolution: "automatic", attackAbility: "str", attackRange: "melee", range: 5, saveAbility: "none", saveSuccess: "half", dcAbility: "con", cooldown: "atWill", recharge: 5, uses: 1, legendaryCost: 1 },
+    reaction: { enabled: false, name: "Reaction", share: 10, dice: 1, die: 6, damageType: "piercing", usesPerRound: 1, targets: 1, area: "none", areaSize: 10, resolution: "automatic", attackAbility: "str", attackRange: "melee", range: 5, saveAbility: "none", saveSuccess: "half", dcAbility: "con", cooldown: "atWill", recharge: 5, uses: 1, legendaryCost: 1 },
+    legendary: { enabled: false, name: "Legendary Action", share: 10, dice: 1, die: 6, damageType: "force", usesPerRound: 1, legendaryPool: 3, targets: 1, area: "none", areaSize: 10, resolution: "automatic", attackAbility: "str", attackRange: "melee", range: 5, saveAbility: "none", saveSuccess: "half", dcAbility: "con", cooldown: "atWill", recharge: 5, uses: 1, legendaryCost: 1 },
+    lair: { enabled: false, name: "Lair Action", share: 10, dice: 1, die: 6, damageType: "lightning", usesPerRound: 1, targets: 2, area: "sphere", areaSize: 10, resolution: "save", attackAbility: "str", attackRange: "melee", range: 5, saveAbility: "dex", saveSuccess: "half", dcAbility: "con", cooldown: "atWill", recharge: 5, uses: 1, legendaryCost: 1 }
   }
 });

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.16.0
+
+- Added Bonus Action, Reaction, Legendary Action, and 2014 Lair Action profiles that allocate shares of one FoF DPR target alongside the main Multiattack routine.
+- Added alternative-action damage rolls, saving throws, attack rolls, area targets, recharge and rest cooldowns, and legendary point costs as native D&D5e feat activities.
+- Added a Review summary for the shared damage budget and clear warnings for dice variance, recharge estimates, and 2014 lair-action timing.
+- Replaced separate footer apply buttons with one **Apply selected features** action, per-tab On/Off switches, and a tab-level **Apply to NPC** action.
+- Reopening an existing forged NPC restores its selected build, action profiles, and compendium picks for editing.
+- Updated Quick build view to hide the renamed Traits tab correctly.
+- Fixed the Review DPR total when Attacks is disabled so ungenerated attack and rider damage is not counted or reserved.
+- Made Burning damage dice and turn timing configurable for Midi-QOL automation.
+
 ## 1.15.4
 
 - Keep an NPC's saved boost selections authoritative when restoring its forge profile, even if the current user's global defaults predate boost selection maps.

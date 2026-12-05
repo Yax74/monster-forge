@@ -959,3 +959,63 @@
     min-width: 7.5rem;
   }
 }
+
+.monster-forge .mf-tab-entry {
+  align-items: center;
+  display: flex;
+  gap: 0.25rem;
+  min-width: 0;
+}
+.monster-forge .mf-tab-entry .mf-tab { flex: 1 1 auto; min-width: 0; }
+.monster-forge .mf-tab-toggle { cursor: pointer; display: inline-flex; flex: 0 0 auto; margin: 0; }
+.monster-forge .mf-tab-toggle input { height: 1px; opacity: 0; position: absolute; width: 1px; }
+.monster-forge .mf-tab-toggle span {
+  align-items: center;
+  background: var(--mf-ui-panel-raised, #777);
+  border: 1px solid var(--mf-ui-border, #777);
+  border-radius: 999px;
+  display: flex;
+  height: 1.2rem;
+  padding: 2px;
+  position: relative;
+  transition: background 120ms ease;
+  width: 2.2rem;
+}
+.monster-forge .mf-tab-toggle span::before {
+  background: var(--mf-ui-text, #fff);
+  border-radius: 50%;
+  content: "";
+  height: 0.8rem;
+  transform: translateX(0);
+  transition: transform 120ms ease;
+  width: 0.8rem;
+}
+.monster-forge .mf-tab-toggle span::after {
+  color: var(--mf-ui-muted, #eee);
+  content: "OFF";
+  font-size: 0.38rem;
+  font-weight: 800;
+  left: 0.96rem;
+  position: absolute;
+}
+.monster-forge .mf-tab-toggle input:checked + span { background: var(--mf-ui-accent, #a34725); }
+.monster-forge .mf-tab-toggle input:checked + span::before { transform: translateX(1rem); }
+.monster-forge .mf-tab-toggle input:checked + span::after { content: "ON"; left: 0.18rem; }
+.monster-forge .mf-tab-toggle input:focus-visible + span { outline: 2px solid var(--mf-ui-accent, #a34725); outline-offset: 2px; }
+.monster-forge .mf-tab-apply {
+  align-items: center;
+  background: var(--mf-ui-selected, #38383b);
+  border: 1px solid var(--mf-ui-border, #888);
+  border-radius: 999px;
+  color: var(--mf-ui-text, inherit);
+  display: inline-flex;
+  gap: 0.4rem;
+  min-height: 2rem;
+  padding: 0.35rem 0.8rem;
+}
+.monster-forge .mf-tab-apply:hover:not(:disabled) { background: var(--mf-ui-hover, #555); }
+.monster-forge .mf-other-action-list { display: grid; gap: 0.6rem; }
+.monster-forge .mf-other-action { background: var(--mf-ui-panel-alt, rgba(0,0,0,.06)); border: 1px solid var(--mf-ui-border-subtle, #999); border-radius: 8px; padding: 0.65rem; }
+.monster-forge .mf-other-action > summary { align-items: center; cursor: pointer; display: flex; justify-content: space-between; }
+.monster-forge .mf-other-action .mf-grid { margin-top: 0.65rem; }
+.monster-forge .mf-other-action-preview { color: var(--mf-ui-muted, #777); font-size: 0.85em; margin: 0.5rem 0 0; }

@@ -106,7 +106,10 @@ export function mergeDefaults(saved = {}, actorCr = DEFAULTS.cr) {
     },
     primary: { ...DEFAULTS.primary, ...(saved.primary ?? {}) },
     secondary: { ...DEFAULTS.secondary, ...(saved.secondary ?? {}) },
-    tertiary: { ...DEFAULTS.tertiary, ...(saved.tertiary ?? {}) }
+    tertiary: { ...DEFAULTS.tertiary, ...(saved.tertiary ?? {}) },
+    otherActions: Object.fromEntries(Object.entries(DEFAULTS.otherActions).map(([key, defaults]) => [
+      key, { ...defaults, ...(saved.otherActions?.[key] ?? {}) }
+    ]))
   };
 }
 
@@ -264,6 +267,11 @@ export function normalizeConfig(config = {}) {
     accuracyMode: current.accuracyMode === "cr" ? "cr" : "actor",
     saveDcMode: current.saveDcMode === "actor" ? "actor" : "cr",
     riderAutomation: current.riderAutomation === "manual" ? "manual" : "midi",
+    burningDamage: {
+      dice: Math.round(clamp(current.burningDamage?.dice, 1, 20, DEFAULTS.burningDamage.dice)),
+      die: DIE_SIZES.includes(Number(current.burningDamage?.die)) ? Number(current.burningDamage.die) : DEFAULTS.burningDamage.die,
+      timing: ["start", "end"].includes(current.burningDamage?.timing) ? current.burningDamage.timing : DEFAULTS.burningDamage.timing
+    },
     applyMode: current.applyMode === "append" ? "append" : "replace",
     boosts: normalizeBoostConfig(current.boosts),
     splitPrimary: clamp(current.splitPrimary, 5, 95, DEFAULTS.splitPrimary),
@@ -291,7 +299,36 @@ export function normalizeConfig(config = {}) {
       dcAbility: ABILITIES.includes(current.tertiary?.dcAbility)
         ? current.tertiary.dcAbility
         : DEFAULTS.tertiary.dcAbility
-    }
+    },
+    otherActions: Object.fromEntries(Object.entries(DEFAULTS.otherActions).map(([key, defaults]) => {
+      const source = current.otherActions?.[key] ?? defaults;
+      return [key, {
+        ...defaults,
+        ...source,
+        enabled: Boolean(source.enabled),
+        name: String(source.name ?? defaults.name).trim().slice(0, 80) || defaults.name,
+        share: clamp(source.share, 0, 95, defaults.share),
+        dice: Math.round(clamp(source.dice, 1, 100, defaults.dice)),
+        die: DIE_SIZES.includes(Number(source.die)) ? Number(source.die) : defaults.die,
+        damageType: DAMAGE_TYPES.includes(source.damageType) ? source.damageType : defaults.damageType,
+        usesPerRound: clamp(source.usesPerRound, 0.1, 20, defaults.usesPerRound),
+        legendaryPool: Math.round(clamp(source.legendaryPool, 1, 10, defaults.legendaryPool ?? 3)),
+        targets: Math.round(clamp(source.targets, 1, 100, defaults.targets)),
+        area: ["none", "sphere", "cone", "cube", "line", "cylinder"].includes(source.area) ? source.area : defaults.area,
+        areaSize: Math.round(clamp(source.areaSize, 5, 120, defaults.areaSize)),
+        resolution: ["automatic", "save", "attack"].includes(source.resolution) ? source.resolution : defaults.resolution,
+        attackAbility: ABILITIES.includes(source.attackAbility) ? source.attackAbility : defaults.attackAbility,
+        attackRange: ["melee", "ranged"].includes(source.attackRange) ? source.attackRange : defaults.attackRange,
+        range: Math.round(clamp(source.range, 5, 1000, defaults.range)),
+        saveAbility: ["none", ...ABILITIES].includes(source.saveAbility) ? source.saveAbility : defaults.saveAbility,
+        saveSuccess: ["none", "half"].includes(source.saveSuccess) ? source.saveSuccess : defaults.saveSuccess,
+        dcAbility: ABILITIES.includes(source.dcAbility) ? source.dcAbility : defaults.dcAbility,
+        cooldown: ["atWill", "recharge", "shortRest", "longRest"].includes(source.cooldown) ? source.cooldown : defaults.cooldown,
+        recharge: Math.round(clamp(source.recharge, 2, 6, defaults.recharge)),
+        uses: Math.round(clamp(source.uses, 1, 20, defaults.uses)),
+        legendaryCost: Math.round(clamp(source.legendaryCost, 1, 3, defaults.legendaryCost))
+      }];
+    }))
   };
 }
 
@@ -355,20 +392,53 @@ export function buildDamagePlan(inputConfig = {}, actorData = {}, foundationBenc
   const existingDpr = config.reserveExistingDpr ? clamp(config.existingDpr, 0, 2000, 0) : 0;
   const target = roundHalf(Math.max(0, benchmarkTarget - existingDpr));
   const tertiary = config.tertiary;
-  const tertiaryAverage = tertiary.enabled
+  // The tertiary feature is part of the Attacks section. Do not reserve its
+  // damage when that section is switched off or the review understates the
+  // budget available to other enabled sections.
+  const tertiaryAverage = config.sections.attacks && tertiary.enabled
     ? roundHalf(tertiary.dice * dieAverage(tertiary.die) * tertiary.usesPerRound)
     : 0;
-  const weaponBudget = Math.max(0, target - tertiaryAverage);
+  const otherActionEntries = config.sections.otherActions
+    ? Object.entries(config.otherActions).filter(([, action]) => action.enabled)
+    : [];
+  const requestedShares = otherActionEntries.reduce((sum, [, action]) => sum + action.share, 0);
+  const shareScale = requestedShares > 95 ? 95 / requestedShares : 1;
+  const otherActions = Object.fromEntries(otherActionEntries.map(([key, action]) => {
+    const share = roundHalf(action.share * shareScale);
+    const targetDpr = roundHalf(Math.max(0, target - tertiaryAverage) * share / 100);
+    const perRoundLimit = key === "legendary"
+      ? Math.floor(action.legendaryPool / action.legendaryCost)
+      : 1;
+    const configuredUses = Math.min(action.usesPerRound, perRoundLimit);
+    const expectedUsesPerRound = action.cooldown === "recharge"
+      ? Math.round((1 + 2 * ((7 - action.recharge) / 6)) / 3 * configuredUses * 100) / 100
+      : ["shortRest", "longRest"].includes(action.cooldown)
+        ? Math.round(Math.min(action.uses, 3) / 3 * configuredUses * 100) / 100
+        : configuredUses;
+    const saveMultiplier = action.resolution === "save" ? action.saveSuccess === "half" ? 0.75 : 0.5 : 1;
+    const targetCount = action.resolution === "attack" ? 1 : action.targets;
+    const attackModifier = action.resolution === "attack" ? actorProfile.abilityMods[action.attackAbility] || 0 : 0;
+    const perDiePerRound = dieAverage(action.die) * expectedUsesPerRound * targetCount * saveMultiplier;
+    const fixedDamagePerRound = attackModifier * expectedUsesPerRound;
+    const dice = Math.max(1, Math.round((targetDpr - fixedDamagePerRound) / Math.max(0.1, perDiePerRound)));
+    const averagePerRound = roundHalf(Math.max(0, (dice * dieAverage(action.die) * saveMultiplier * targetCount + attackModifier) * expectedUsesPerRound));
+    return [key, { ...action, dice, share, targetDpr, expectedUsesPerRound, averagePerRound, variance: roundHalf(averagePerRound - targetDpr) }];
+  }));
+  const otherActionBudget = Object.values(otherActions).reduce((sum, action) => sum + action.targetDpr, 0);
+  const weaponBudget = Math.max(0, target - tertiaryAverage - otherActionBudget);
   const alternative = config.secondaryEnabled && config.secondaryMode === "alternative";
   const primaryShare = config.secondaryEnabled && !alternative ? config.splitPrimary / 100 : 1;
   const primary = planAttack(config.primary, weaponBudget * primaryShare, actorProfile);
   const secondary = config.secondaryEnabled
     ? planAttack(config.secondary, alternative ? weaponBudget : weaponBudget * (1 - primaryShare), actorProfile)
     : null;
-  const weaponAchieved = alternative
-    ? Math.max(primary.averagePerRound, secondary?.averagePerRound ?? 0)
-    : primary.averagePerRound + (secondary?.averagePerRound ?? 0);
-  const generatedAchieved = roundHalf(weaponAchieved + tertiaryAverage);
+  const weaponAchieved = !config.sections.attacks
+    ? 0
+    : alternative
+      ? Math.max(primary.averagePerRound, secondary?.averagePerRound ?? 0)
+      : primary.averagePerRound + (secondary?.averagePerRound ?? 0);
+  const otherActionAchieved = roundHalf(Object.values(otherActions).reduce((sum, action) => sum + action.averagePerRound, 0));
+  const generatedAchieved = roundHalf(weaponAchieved + tertiaryAverage + otherActionAchieved);
   const achieved = roundHalf(existingDpr + generatedAchieved);
   const variance = roundHalf(achieved - benchmarkTarget);
   const warnings = [];
@@ -379,10 +449,18 @@ export function buildDamagePlan(inputConfig = {}, actorData = {}, foundationBenc
   if (tertiaryAverage > target) {
     warnings.push("The tertiary feature alone exceeds the remaining DPR budget after existing damage is reserved.");
   }
+  if (requestedShares > 95) warnings.push("Optional action damage shares exceed 95%; their allocations have been scaled proportionally to leave at least 5% for the main action.");
+  for (const [key, action] of Object.entries(otherActions)) {
+    if (Math.abs(action.variance) > Math.max(2, action.targetDpr * 0.1)) {
+      warnings.push(`${action.name} is ${action.variance > 0 ? "above" : "below"} its ${action.share}% DPR allocation by ${Math.abs(action.variance)} DPR.`);
+    }
+    if (action.cooldown === "recharge") warnings.push(`${action.name} is budgeted at about ${action.expectedUsesPerRound} use(s) per round for its Recharge ${action.recharge}–6 cooldown; review this encounter estimate.`);
+    if (key === "lair") warnings.push(`${action.name} uses the 2014 lair-action timing: initiative count 20 (losing ties), one option per round.`);
+  }
   if (Math.abs(variance) > Math.max(2, benchmarkTarget * 0.1)) {
     warnings.push(`Dice rounding produces ${variance > 0 ? "+" : ""}${variance} DPR versus the target.`);
   }
-  if (totalAttacks !== stats.recommendedAttacks) {
+  if (config.sections.attacks && totalAttacks !== stats.recommendedAttacks) {
     warnings.push(`This profile makes ${totalAttacks} attacks; Monster Forge recommends ${stats.recommendedAttacks} at CR ${stats.cr}.`);
   }
   if (alternative) {
@@ -391,7 +469,7 @@ export function buildDamagePlan(inputConfig = {}, actorData = {}, foundationBenc
   if (config.roleModifier !== 0) {
     warnings.push("The fine DPR adjustment intentionally moves the target away from the selected foundation benchmark.");
   }
-  if (config.accuracyMode === "actor") {
+  if (config.sections.attacks && config.accuracyMode === "actor") {
     for (const [label, attack] of [["Primary", primary], ["Secondary", secondary]]) {
       if (attack && Math.abs(attack.attackBonus - benchmark.attackBonus) >= 2) {
         warnings.push(`${label} attack bonus ${attack.attackBonus >= 0 ? "+" : ""}${attack.attackBonus} differs from the selected +${benchmark.attackBonus} foundation benchmark.`);
@@ -410,11 +488,14 @@ export function buildDamagePlan(inputConfig = {}, actorData = {}, foundationBenc
     achieved,
     variance,
     weaponBudget: roundHalf(weaponBudget),
+    otherActionBudget: roundHalf(otherActionBudget),
     weaponAchieved: roundHalf(weaponAchieved),
+    otherActionAchieved,
     alternative,
     tertiaryAverage,
     primary,
     secondary,
+    otherActions,
     totalAttacks,
     actorProfile,
     tertiarySaveDc: tertiary.enabled && tertiary.saveAbility !== "none"

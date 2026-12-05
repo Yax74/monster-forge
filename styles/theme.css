@@ -312,3 +312,15 @@ body.theme-light .monster-forge-app,
   .monster-forge .mf-management { justify-content: flex-start; }
   .monster-forge .mf-tab { flex: 0 0 auto; }
 }
+
+.monster-forge .mf-tab-entry { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.monster-forge .mf-tab-entry .mf-tab { flex: 1 1 auto; min-width: 0; }
+.monster-forge .mf-tab-toggle { cursor: pointer; display: inline-flex; flex: 0 0 auto; margin: 0; }
+.monster-forge .mf-tab-toggle input { height: 1px; opacity: 0; position: absolute; width: 1px; }
+.monster-forge .mf-tab-toggle span { align-items: center; background: var(--mf-ui-panel-raised); border: 1px solid var(--mf-ui-border); border-radius: 999px; display: flex; height: 19px; padding: 2px; position: relative; transition: background 120ms ease; width: 36px; }
+.monster-forge .mf-tab-toggle span::before { background: var(--mf-ui-text); border-radius: 50%; content: ""; height: 13px; transform: translateX(0); transition: transform 120ms ease; width: 13px; }
+.monster-forge .mf-tab-toggle span::after { color: var(--mf-ui-muted); content: "OFF"; font-size: 6px; font-weight: 800; left: 16px; position: absolute; }
+.monster-forge .mf-tab-toggle input:checked + span { background: var(--mf-ui-accent); }
+.monster-forge .mf-tab-toggle input:checked + span::before { transform: translateX(17px); }
+.monster-forge .mf-tab-toggle input:checked + span::after { content: "ON"; left: 3px; }
+.monster-forge .mf-tab-toggle input:focus-visible + span { outline: 2px solid var(--mf-ui-accent); outline-offset: 2px; }

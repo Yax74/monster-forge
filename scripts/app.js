@@ -10,12 +10,12 @@ import {
   MODULE_ID,
   MODULE_TITLE,
   RIDERS,
+  DEFAULTS,
   getSpeciesProfiles,
   setSpeciesProfileItems,
   WEAPONS
 } from "./constants.js";
 import {
-  applyFoundationPlan,
   applyPlan,
   getActorCombatProfile,
   getExistingOffensiveItems,
@@ -165,6 +165,27 @@ async function buildContext(actor, config, isNewNpc = false) {
     isNewNpc,
     isGM: Boolean(game.user?.isGM),
     contentGroups,
+    otherActionRows: Object.entries(config.otherActions ?? {})
+      .sort(([a], [b]) => ["action", "lair", "legendary", "reaction", "bonus"].indexOf(a)
+        - ["action", "lair", "legendary", "reaction", "bonus"].indexOf(b))
+      .map(([key, action]) => ({
+      key, ...action,
+      label: ({ action: "Alternative Action (OR)", bonus: "Bonus Action", reaction: "Reaction", legendary: "Legendary Action", lair: "Lair Action" })[key],
+      targetDpr: Math.round(getCrStats(config.cr).dpr * action.share) / 100,
+      averagePerRound: Math.round(action.dice * (Number(action.die) + 1) / 2 * action.usesPerRound * action.targets * 10) / 10,
+      isLegendary: key === "legendary", isLair: key === "lair",
+      dieOptions: options(DIE_SIZES.map((die) => [die, `d${die}`]), action.die),
+      damageTypeOptions: options(DAMAGE_TYPES.map((type) => [type, type[0].toUpperCase() + type.slice(1)]), action.damageType),
+      saveOptions: options([["none", "No save"], ...ABILITIES.map((ability) => [ability, ability.toUpperCase()])], action.saveAbility),
+      saveSuccessOptions: options([["half", "Half damage"], ["none", "No damage"]], action.saveSuccess),
+      abilityOptions: options(ABILITIES.map((ability) => [ability, ability.toUpperCase()]), action.dcAbility),
+      areaOptions: options([["none", "No template"], ["sphere", "Sphere"], ["cone", "Cone"], ["cube", "Cube"], ["line", "Line"], ["cylinder", "Cylinder"]], action.area),
+      resolutionOptions: options([["automatic", "Automatic damage"], ["save", "Saving throw"], ["attack", "Attack roll"]], action.resolution),
+      attackAbilityOptions: options(ABILITIES.map((ability) => [ability, ability.toUpperCase()]), action.attackAbility),
+      attackRangeOptions: options([["melee", "Melee"], ["ranged", "Ranged"]], action.attackRange),
+      cooldownOptions: options([["atWill", "At will"], ["recharge", "Recharge"], ["shortRest", "Short rest"], ["longRest", "Long rest"]], action.cooldown),
+      legendaryCostOptions: options([[1, "1 action"], [2, "2 actions"], [3, "3 actions"]], action.legendaryCost)
+    })),
     contentGroupCount: contentGroups.length,
     contentPacks: availableItemPacks().map((pack) => ({ ...pack, linked: configuredContentPacks().includes(pack.id) })),
     defaultSpeciesTraits: Boolean(game.settings.get(MODULE_ID, "defaultSpeciesTraits")),
@@ -199,6 +220,11 @@ async function buildContext(actor, config, isNewNpc = false) {
       ready: midiActive && daeActive
     },
     config,
+    burningDamage: {
+      ...config.burningDamage,
+      dieOptions: options(DIE_SIZES.map((die) => [die, `d${die}`]), config.burningDamage.die),
+      timingOptions: options([["start", "Start of target turn"], ["end", "End of target turn"]], config.burningDamage.timing)
+    },
     profileOptions: [{ value: "", label: "Select saved profile", selected: true }, ...profiles.map((profile) => ({
       value: profile.id, label: profile.name, selected: false
     }))],
@@ -358,9 +384,10 @@ export function parseForgeForm(form) {
     sections: {
       build: data.has("sections.build"),
       foundation: data.has("sections.foundation"),
-      boosts: data.has("sections.boosts"),
+      boosts: data.has("sections.traits"),
       attacks: data.has("sections.attacks"),
-      content: data.has("sections.content")
+      content: data.has("sections.traits"),
+      otherActions: data.has("sections.otherActions")
     },
     foundation: {
       mode: field(data, "foundation.mode", "apply"),
@@ -400,6 +427,11 @@ export function parseForgeForm(form) {
     accuracyMode: field(data, "accuracyMode", "actor"),
     saveDcMode: field(data, "saveDcMode", "cr"),
     riderAutomation: field(data, "riderAutomation", "midi"),
+    burningDamage: {
+      dice: numberField(data, "burningDamage.dice", 1),
+      die: numberField(data, "burningDamage.die", 6),
+      timing: field(data, "burningDamage.timing", "end")
+    },
     applyMode: field(data, "applyMode", "replace"),
     secondaryEnabled: data.has("secondaryEnabled"),
     secondaryMode: field(data, "secondaryMode", "combined"),
@@ -416,7 +448,35 @@ export function parseForgeForm(form) {
       usesPerRound: numberField(data, "tertiary.usesPerRound", 1),
       saveAbility: field(data, "tertiary.saveAbility", "none"),
       dcAbility: field(data, "tertiary.dcAbility", "con")
-    }
+    },
+    otherActions: Object.fromEntries(["action", "bonus", "reaction", "legendary", "lair"].map((key) => {
+      const action = {
+        enabled: data.has(`otherActions.${key}.enabled`),
+        name: field(data, `otherActions.${key}.name`, ""),
+        share: numberField(data, `otherActions.${key}.share`, 0),
+        dice: numberField(data, `otherActions.${key}.dice`, 1),
+        die: numberField(data, `otherActions.${key}.die`, 6),
+        damageType: field(data, `otherActions.${key}.damageType`, "fire"),
+        area: field(data, `otherActions.${key}.area`, "none"),
+        areaSize: numberField(data, `otherActions.${key}.areaSize`, 10),
+        resolution: field(data, `otherActions.${key}.resolution`, "automatic"),
+        attackAbility: field(data, `otherActions.${key}.attackAbility`, "str"),
+        attackRange: field(data, `otherActions.${key}.attackRange`, "melee"),
+        range: numberField(data, `otherActions.${key}.range`, 5),
+        usesPerRound: numberField(data, `otherActions.${key}.usesPerRound`, 1),
+        legendaryPool: numberField(data, `otherActions.${key}.legendaryPool`, 3),
+        targets: numberField(data, `otherActions.${key}.targets`, 1),
+        saveAbility: field(data, `otherActions.${key}.saveAbility`, "none"),
+        saveSuccess: field(data, `otherActions.${key}.saveSuccess`, "half"),
+        dcAbility: field(data, `otherActions.${key}.dcAbility`, "con"),
+        cooldown: field(data, `otherActions.${key}.cooldown`, "atWill"),
+        recharge: numberField(data, `otherActions.${key}.recharge`, 5),
+        uses: numberField(data, `otherActions.${key}.uses`, 1),
+        legendaryCost: numberField(data, `otherActions.${key}.legendaryCost`, 1)
+      };
+      if (action.resolution === "save" && action.saveAbility === "none") action.saveAbility = "dex";
+      return [key, action];
+    }))
   };
 }
 
@@ -444,10 +504,11 @@ function setSectionStates(root, config, foundation, plan) {
     attacks: config.sections.attacks
       ? `On · ${plan.alternative ? "alternative (or)" : plan.secondary ? "combined (and)" : "single"} routine`
       : "Off · no attack items will change",
-    content: config.sections.content ? "On · selected NPC items will be copied" : "Off · selected NPC items will be ignored"
+    content: config.sections.content ? "On · selected NPC items will be copied" : "Off · selected NPC items will be ignored",
+    otherActions: config.sections.otherActions ? `On · ${Object.keys(plan.otherActions ?? {}).length} optional action profile(s)` : "Off · other action Items will not change"
   };
 
-  for (const section of ["build", "foundation", "boosts", "attacks", "content"]) {
+  for (const section of ["build", "foundation", "attacks", "otherActions"]) {
     const enabled = Boolean(config.sections[section]);
     const panel = root.querySelector(`[data-section-panel='${section}']`);
     const body = root.querySelector(`[data-section-body='${section}']`);
@@ -473,6 +534,9 @@ function setSectionStates(root, config, foundation, plan) {
     traitsBadge.textContent = enabled ? "On" : "Off";
     traitsBadge.classList.toggle("is-off", !enabled);
   }
+  setText(root, "[data-preview='section-boosts']", config.sections.boosts ? `On · ${plan.boosts.selected.length} selected` : "Off · selections retained");
+  setText(root, "[data-preview='section-content']", config.sections.content ? "On · selected NPC Items included" : "Off · selected NPC Items ignored");
+  setText(root, "[data-preview='section-otherActions']", summaries.otherActions);
 }
 
 function activateTab(root, name) {
@@ -597,6 +661,9 @@ function updatePreview(root, actor) {
   const midiReady = Boolean(game.modules?.get?.("midi-qol")?.active && game.modules?.get?.("dae")?.active);
 
   setSectionStates(root, config, foundation, plan);
+  const hasBurning = config.primary.rider === "burning" || (config.secondaryEnabled && config.secondary.rider === "burning");
+  toggle(root, "[data-burning-settings]", hasBurning);
+  toggle(root, "[data-burning-budget-note]", hasBurning);
   for (const element of root.querySelectorAll("[data-attacks-only]")) {
     element.hidden = !config.sections.attacks;
   }
@@ -627,7 +694,10 @@ function updatePreview(root, actor) {
   const existingDprInput = form.elements.namedItem("existingDpr");
   if (existingDprInput) existingDprInput.placeholder = `Auto: ${estimateExistingDpr(actor)}`;
   setText(root, "[data-preview='variance']", `${plan.variance > 0 ? "+" : ""}${plan.variance}`);
-  setText(root, "[data-preview='attacks']", `${plan.totalAttacks} (${plan.stats.recommendedAttacks} suggested; ${plan.stats.publishedAttacks} published)`);
+  setText(root, "[data-preview='attacks']", config.sections.attacks
+    ? `${plan.totalAttacks} (${plan.stats.recommendedAttacks} suggested; ${plan.stats.publishedAttacks} published)`
+    : "Main attacks disabled");
+  setText(root, "[data-preview='budget-breakdown']", `${plan.weaponBudget} main-action DPR + ${plan.otherActionBudget} optional-action DPR + ${plan.tertiaryAverage} on-hit feature DPR = ${plan.generatedAchieved} generated vs ${plan.target} available target DPR`);
   const accuracy = config.accuracyMode === "cr"
     ? `Flat +${plan.suggestedAttackBonus}`
     : [`Primary ${signed(plan.primary.attackBonus)}`, plan.secondary ? `Secondary ${signed(plan.secondary.attackBonus)}` : null]
@@ -649,6 +719,25 @@ function updatePreview(root, actor) {
   setText(root, "[data-preview='routine']", plan.alternative
     ? "Alternative profiles (or): only one profile's round DPR is counted"
     : plan.secondary ? "Combined profiles (and): both profiles count toward round DPR" : "Single attack profile");
+  for (const [key, action] of Object.entries(plan.otherActions ?? {})) {
+    setText(root, `[data-other-preview='${key}']`, `${action.targetDpr} DPR allocated · ${action.averagePerRound} DPR from current dice`);
+    setText(root, `[data-action-dice='${key}']`, `${action.dice}d${action.die}`);
+  }
+  for (const details of root.querySelectorAll("[data-other-action]")) {
+    const key = details.dataset.otherAction;
+    const enabled = Boolean(config.otherActions?.[key]?.enabled);
+    const fields = details.querySelector("[data-action-fields]");
+    if (fields) { fields.inert = !enabled; fields.setAttribute("aria-disabled", String(!enabled)); }
+    const cooldown = config.otherActions?.[key]?.cooldown;
+    const resolution = config.otherActions?.[key]?.resolution;
+    for (const field of details.querySelectorAll("[data-attack-fields]")) field.hidden = resolution !== "attack";
+    for (const field of details.querySelectorAll("[data-targeting-fields]")) field.hidden = resolution === "attack";
+    for (const field of details.querySelectorAll("[data-save-fields]")) field.hidden = resolution !== "save";
+    const recharge = details.querySelector("[data-recharge-field]");
+    const uses = details.querySelector("[data-uses-field]");
+    if (recharge) recharge.hidden = cooldown !== "recharge";
+    if (uses) uses.hidden = !["shortRest", "longRest"].includes(cooldown);
+  }
   setText(root, "[data-preview='tertiary']", config.tertiary.enabled
     ? `${config.tertiary.dice}d${config.tertiary.die} ${config.tertiary.damageType} × ${config.tertiary.usesPerRound} = ${plan.tertiaryAverage} DPR`
     : "Disabled");
@@ -708,7 +797,7 @@ function updatePreview(root, actor) {
     warnings.replaceChildren();
     const previewWarnings = [
       ...(config.sections.build || config.sections.foundation ? foundation.warnings : []),
-      ...(config.sections.attacks ? plan.warnings : []),
+      ...(config.sections.attacks || config.sections.otherActions ? plan.warnings : []),
       ...(config.sections.boosts ? plan.boosts.warnings : [])
     ];
     if (foundation.config.mode === "audit" && (config.sections.build || config.sections.foundation)) {
@@ -738,6 +827,10 @@ function updatePreview(root, actor) {
     if (config.sections.content && !midiReady) {
       const midiItems = compendiumLibraryItems.filter((item) => config.selectedContent.includes(item.uuid) && contentItemRequiresMidi(item));
       if (midiItems.length) previewWarnings.push(`These selected NPC features use Midi-QOL/DAE effects, which will remain inactive until both modules are enabled: ${midiItems.map((item) => item.name).join(", ")}.`);
+    }
+    if (config.sections.content) {
+      const unbudgetedItems = compendiumLibraryItems.filter((item) => config.selectedContent.includes(item.uuid) && contentItemHasDamage(item));
+      if (unbudgetedItems.length) previewWarnings.push(`Selected compendium Items with damage are not included in the shared DPR budget: ${unbudgetedItems.map((item) => item.name).join(", ")}. Use an Other Actions profile when that damage should count against the FoF target.`);
     }
     if (!Object.values(config.sections).some(Boolean)) {
       previewWarnings.push("Every section is off. Enable at least one section before applying.");
@@ -870,6 +963,23 @@ function attachListeners(_event, dialog, actor) {
     updatePreview(root, actor);
   };
 
+  for (const button of root.querySelectorAll("[data-apply-section]")) {
+    button.addEventListener("click", async (event) => {
+      event.preventDefault();
+      const section = button.dataset.applySection;
+      button.disabled = true;
+      try {
+        const result = await applyForgeSelection(form, actor, section);
+        ui.notifications.info(`Monster Forge applied ${result.created.length} Item(s) and updated enabled fields for this tab on ${actor.name}.`);
+      } catch (error) {
+        console.error(`${MODULE_ID} | Failed to apply ${section}.`, error);
+        ui.notifications.error(`Monster Forge: ${error.message}`);
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
+
   const profileSelect = root.querySelector("[data-profile-select]");
   profileSelect?.addEventListener("change", () => {
     const profile = (game.settings.get(MODULE_ID, "profiles") ?? []).find((entry) => entry.id === profileSelect.value);
@@ -923,8 +1033,12 @@ function attachListeners(_event, dialog, actor) {
     root.querySelector(".monster-forge")?.classList.toggle("is-quick-mode", enabled);
     const controls = root.querySelector("[data-quick-section-controls]");
     if (controls) controls.hidden = !enabled;
+    for (const name of ["foundation", "traits"]) {
+      const tab = root.querySelector(`[data-tab-target='${name}']`);
+      if (tab?.parentElement?.classList.contains("mf-tab-entry")) tab.parentElement.hidden = enabled;
+    }
     if (quickToggle) quickToggle.checked = enabled;
-    if (enabled && ["foundation", "boosts"].includes(root.querySelector("[data-tab-target].is-active")?.dataset.tabTarget)) {
+    if (enabled && ["foundation", "traits"].includes(root.querySelector("[data-tab-target].is-active")?.dataset.tabTarget)) {
       activateTab(root, "build");
     }
   };
@@ -1121,6 +1235,26 @@ function attachListeners(_event, dialog, actor) {
   preview();
 }
 
+async function applyForgeSelection(form, actor, onlySection = null) {
+  const parsed = parseForgeForm(form);
+  const { plan } = buildForgePlan(parsed, actor);
+  plan.contentItems = await resolveSelectedContent(parsed.selectedContent);
+  let applySections = parsed.sections;
+  if (onlySection) {
+    if (onlySection === "traits") {
+      if (!parsed.sections.boosts) throw new Error("Turn on the Traits tab before applying it.");
+      applySections = Object.fromEntries(Object.keys(DEFAULTS.sections).map((section) => [
+        section, section === "boosts" || section === "content"
+      ]));
+    } else {
+      if (!parsed.sections[onlySection]) throw new Error(`Turn on the ${onlySection === "otherActions" ? "Other Actions" : onlySection} tab before applying it.`);
+      applySections = Object.fromEntries(Object.keys(DEFAULTS.sections).map((section) => [section, section === onlySection]));
+    }
+  }
+  await game.settings.set(MODULE_ID, "defaults", clientDefaultsFrom(plan.config));
+  return applyPlan(actor, plan, { sections: applySections });
+}
+
 export async function openForge(targetActor = null) {
   try {
     if (game.system.id !== "dnd5e") throw new Error("Monster Forge requires the D&D5e game system.");
@@ -1178,49 +1312,21 @@ export async function openForge(targetActor = null) {
       render: (event, dialog) => attachListeners(event, dialog, actor),
       buttons: [
         {
-          action: "foundation",
-          label: "Apply build & foundation",
-          icon: "fa-solid fa-shield-halved",
-          callback: async (_event, button) => {
-            try {
-              const parsed = parseForgeForm(button.form);
-              const { foundation, plan } = buildForgePlan(parsed, actor);
-              await game.settings.set(MODULE_ID, "defaults", clientDefaultsFrom(plan.config));
-              const result = await applyFoundationPlan(actor, foundation, plan.config.sections);
-              ui.notifications.info(`Monster Forge applied ${result.updatedFields} enabled build/foundation field(s) to ${actor.name}.`);
-              return true;
-            } catch (error) {
-              console.error(`${MODULE_ID} | Failed to apply the NPC foundation.`, error);
-              ui.notifications.error(`Monster Forge: ${error.message}`);
-              return false;
-            }
-          }
-        },
-        {
-          action: "apply",
-          label: "Forge NPC",
-          icon: "fa-solid fa-hammer",
+          action: "apply-selected",
+          label: "Apply selected features",
+          icon: "fa-solid fa-check",
           default: true,
           callback: async (_event, button) => {
             try {
-              const parsed = parseForgeForm(button.form);
-              const { plan } = buildForgePlan(parsed, actor);
-              plan.contentItems = await resolveSelectedContent(parsed.selectedContent);
-              await game.settings.set(MODULE_ID, "defaults", clientDefaultsFrom(plan.config));
-              const result = await applyPlan(actor, plan);
+              const result = await applyForgeSelection(button.form, actor);
               const actions = [];
-              if (result.created.length) {
-                const boostText = result.boosts
-                  ? `, including ${result.boosts} boost${result.boosts === 1 ? "" : "s"}`
-                  : "";
-                actions.push(`added ${result.created.length} generated item(s)${boostText}`);
-              }
-              if (result.actorUpdated) actions.push("updated the enabled actor fields");
-              if (result.replaced) actions.push(`replaced ${result.replaced} prior generated item(s)`);
-              ui.notifications.info(`Monster Forge ${actions.join(" and ")} on ${actor.name}.`);
-              return true;
+              if (result.created.length) actions.push(`added ${result.created.length} Item(s)`);
+              if (result.actorUpdated) actions.push("updated enabled actor fields");
+              if (result.replaced) actions.push(`replaced ${result.replaced} generated Item(s)`);
+              ui.notifications.info(`Monster Forge applied ${actions.join(" and ") || "the selected feature settings"} to ${actor.name}.`);
+              return false;
             } catch (error) {
-              console.error(`${MODULE_ID} | Failed to forge attacks.`, error);
+              console.error(`${MODULE_ID} | Failed to apply selected features.`, error);
               ui.notifications.error(`Monster Forge: ${error.message}`);
               return false;
             }
@@ -1461,6 +1567,14 @@ function contentItemRequiresMidi(item) {
     const changes = effect.system?.changes ?? effect.changes ?? [];
     return changes.some((change) => String(change.key ?? "").startsWith("flags.midi-qol."));
   });
+}
+
+function contentItemHasDamage(item) {
+  const activities = item.system?.activities?.contents
+    ?? (typeof item.system?.activities?.values === "function" ? [...item.system.activities.values()] : Object.values(item.system?.activities ?? {}));
+  if (activities.some((activity) => activity.type === "attack" || activity.type === "damage" || activity.type === "save" && activity.damage?.parts?.length)) return true;
+  const base = item.system?.damage?.base;
+  return Number(base?.number) > 0 || Boolean(base?.custom?.formula);
 }
 
 async function resolveSelectedContent(uuids = []) {

@@ -1,5 +1,5 @@
 import { ABILITIES, DEFAULTS, MODULE_ID, MODULE_VERSION } from "./constants.js";
-import { buildMultiattackItem, buildTertiaryItem, buildWeaponItem } from "./item-builder.js";
+import { buildMultiattackItem, buildOtherActionItem, buildTertiaryItem, buildWeaponItem } from "./item-builder.js";
 import { crToNumber } from "./engine.js";
 import { prepareBoostItemData } from "./boosts.js";
 
@@ -132,6 +132,7 @@ function generatedItemsForSections(actor, sections) {
     const kind = item.getFlag?.(MODULE_ID, "kind");
     if (kind === "boost") return active.boosts;
     if (kind === "content") return active.content;
+    if (kind === "other-action") return active.otherActions;
     if (legacy || !kind || ["attack", "tertiary", "multiattack"].includes(kind)) return active.attacks;
     return false;
   });
@@ -331,9 +332,9 @@ async function restoreItems(actor, itemData) {
   }
 }
 
-export async function applyPlan(actor, plan) {
+export async function applyPlan(actor, plan, options = {}) {
   assertWritableNpc(actor);
-  const sections = activeSections(plan.config.sections);
+  const sections = activeSections(options.sections ?? plan.config.sections);
   if (!Object.values(sections).some(Boolean)) {
     throw new Error("Enable at least one section before forging the NPC.");
   }
@@ -348,6 +349,7 @@ export async function applyPlan(actor, plan) {
   const includedBoosts = sections.boosts ? plan.boosts?.selected ?? [] : [];
   const includedContent = sections.content ? plan.contentItems ?? [] : [];
   const hasChanges = sections.attacks
+    || (sections.otherActions && Object.values(plan.config.otherActions ?? {}).some((action) => action.enabled))
     || includedBoosts.length > 0
     || includedContent.length > 0
     || priorItems.length > 0
@@ -392,6 +394,12 @@ export async function applyPlan(actor, plan) {
       const tertiary = buildTertiaryItem(plan, buildOptions);
       if (tertiary) featureData.push(tertiary);
       featureData.push(buildMultiattackItem(plan, weapons, buildOptions));
+    }
+    if (sections.otherActions) {
+      for (const [category, action] of Object.entries(plan.config.otherActions ?? {})) {
+        const item = buildOtherActionItem(plan.otherActions?.[category] ?? action, category, plan, buildOptions);
+        if (item) featureData.push(item);
+      }
     }
     featureData.push(...includedBoosts.map((entry) => prepareBoostItemData(entry, { ...buildOptions, plan })));
     featureData.push(...clone(includedContent));

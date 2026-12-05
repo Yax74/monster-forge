@@ -160,8 +160,7 @@ export function normalizeBoostConfig(input = {}) {
   }
   const legacySelections = new Set();
   for (const value of Array.isArray(source.selected) ? source.selected : []) {
-    const rawId = String(value ?? "").trim();
-    const id = LEGACY_ID_MAP[rawId] ?? rawId;
+    const id = String(value ?? "").trim();
     const entry = entryById.get(id);
     if (entry && !selections[entry.groupId]) selections[entry.groupId] = id;
     else if (id.startsWith("Compendium.")) legacySelections.add(id);

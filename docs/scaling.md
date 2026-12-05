@@ -87,13 +87,18 @@ Only one choice from each exclusive family can be selected at once. Permanent pr
 3. Apply the selected tier multiplier.
 4. Apply any manual DPR override.
 5. Apply the optional fine DPR adjustment (−20% to +20%).
-6. Subtract the optional tertiary feature's average damage multiplied by its expected uses per round.
-7. For a combined routine, divide the remaining budget between primary and secondary profiles. For alternatives, give each profile the complete remaining budget because only one alternative is used in a round.
-8. Divide each profile's budget by its selected number of attacks.
-9. Subtract the relevant actor ability modifier from each per-hit target.
-10. Find the compact dice combination whose average is closest to that remaining target.
+6. Subtract the optional tertiary on-hit feature's average damage when the Attacks section is enabled.
+7. Allocate each enabled optional-action profile its selected share of the remaining target: Bonus Action, Reaction, Legendary Action, Alternative Action, and 2014 Lair Action. If their shares exceed 95%, Monster Forge scales them proportionally and leaves at least 5% for Multiattack.
+8. Give Multiattack the remaining budget. For a combined routine, divide it between primary and secondary profiles; for alternatives, give each profile the complete remaining weapon budget because only one is used in a round.
+9. Divide each weapon profile's budget by its selected number of attacks.
+10. Subtract the relevant actor ability modifier from each per-hit target.
+11. Find the compact dice combination whose average is closest to that remaining target.
 
-This calculation always works backward from **total DPR**. It does not multiply the rounded damage-per-attack examples in the published table, so changing the number of attacks does not accidentally inflate total damage. Combined profiles are added when reporting achieved round DPR; alternative profiles are compared, and only the higher rounded profile is counted. Tertiary damage is then added once in either mode.
+This calculation always works backward from **total DPR**. It does not multiply the rounded damage-per-attack examples in the published table, so changing the number of attacks does not accidentally inflate total damage. Combined profiles are added when reporting achieved round DPR; alternative profiles are compared, and only the higher rounded profile is counted. Optional action damage is added to the shared total using its estimated frequency. If Attacks is switched off, its weapon and tertiary contribution is excluded from the Review total.
+
+Attack damage uses the user's chosen assumption that attacks hit; the module does not apply a 65% hit-rate factor. Saving-throw options use the configured success outcome: half damage yields a 0.75 average multiplier, and no damage on success yields 0.5. Area profiles use the GM-entered target count and do not adjust for positioning, overlap, or the number of creatures actually caught.
+
+Recharge and limited-rest availability affect the optional-action estimate. Recharge uses the selected d6 threshold, with one initial use and expected recharge chances across the encounter estimate. Short-rest and long-rest profiles use their entered use count. These are planning estimates only: Foundry still tracks the generated item's actual uses, and a real encounter may be shorter, longer, or have different rest timing. Legendary profiles are limited by the configured points per round and cost per use. Lair actions follow 2014 timing: initiative count 20, losing ties, and no more than one option each round. The feature's effect and its interaction with other item automation remain subject to GM review.
 
 At least one base weapon die is retained. When an extra damage type is selected, at least one extra die is retained as well. This can make very low-CR or high-ability attacks exceed their target, which the preview reports rather than hiding.
 
@@ -101,9 +106,9 @@ At least one base weapon die is retained. When an extra damage type is selected,
 
 - Chance to hit or chance to fail a save
 - Advantage, disadvantage, critical hits, resistances, or vulnerabilities
-- Expected targets hit by an area effect (the source recommends halving damage for effects that target two or more creatures)
-- Recharge probabilities or limited daily uses
-- Reactions, legendary actions, lair actions, or off-turn damage
+- Chance that each configured area target is actually caught
+- Target movement, tactical availability, or whether an off-turn reaction trigger occurs
+- Encounter length and rest timing beyond the module's estimate
 - The effect of debilitating conditions on encounter difficulty
 - Final encounter difficulty or the action-economy requirements of elite and boss creatures
 

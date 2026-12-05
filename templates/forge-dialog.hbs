@@ -40,30 +40,15 @@
 
   <nav class="mf-tabs" role="tablist" aria-label="Monster Forge sections">
     {{#if isNewNpc}}
-    <button type="button" role="tab" class="mf-tab is-active" id="mf-tab-identity" aria-controls="mf-panel-identity" aria-selected="true" data-tab-target="identity">
-      <i class="fa-solid fa-fingerprint"></i><span>Identity</span>
-    </button>
+    <button type="button" role="tab" class="mf-tab is-active" id="mf-tab-identity" aria-controls="mf-panel-identity" aria-selected="true" data-tab-target="identity"><i class="fa-solid fa-fingerprint"></i><span>Identity</span></button>
     {{/if}}
-    <button type="button" role="tab" class="mf-tab {{#unless isNewNpc}}is-active{{/unless}}" id="mf-tab-build" aria-controls="mf-panel-build" {{#unless isNewNpc}}aria-selected="true"{{else}}aria-selected="false" tabindex="-1"{{/unless}} data-tab-target="build">
-      <i class="fa-solid fa-compass-drafting"></i><span>Build</span><small data-tab-status="build">{{#if config.sections.build}}On{{else}}Off{{/if}}</small>
-    </button>
-    <button type="button" role="tab" class="mf-tab" id="mf-tab-foundation" aria-controls="mf-panel-foundation" aria-selected="false" tabindex="-1" data-tab-target="foundation">
-      <i class="fa-solid fa-shield-halved"></i><span>Foundation</span><small data-tab-status="foundation">{{#if config.sections.foundation}}On{{else}}Off{{/if}}</small>
-    </button>
-    <button type="button" role="tab" class="mf-tab" id="mf-tab-boosts" aria-controls="mf-panel-boosts" aria-selected="false" tabindex="-1" data-tab-target="boosts">
-      <i class="fa-solid fa-bolt"></i><span>Traits</span><small data-tab-status="traits">On</small>
-    </button>
-    <button type="button" role="tab" class="mf-tab" id="mf-tab-attacks" aria-controls="mf-panel-attacks" aria-selected="false" tabindex="-1" data-tab-target="attacks">
-      <i class="fa-solid fa-swords"></i><span>Attacks</span><small data-tab-status="attacks">{{#if config.sections.attacks}}On{{else}}Off{{/if}}</small>
-    </button>
-    <button type="button" role="tab" class="mf-tab" id="mf-tab-review" aria-controls="mf-panel-review" aria-selected="false" tabindex="-1" data-tab-target="review">
-      <i class="fa-solid fa-clipboard-check"></i><span>Review</span>
-    </button>
-    {{#if isGM}}
-    <button type="button" role="tab" class="mf-tab" id="mf-tab-gm-setup" aria-controls="mf-panel-gm-setup" aria-selected="false" tabindex="-1" data-tab-target="gm-setup">
-      <i class="fa-solid fa-gear"></i><span>GM setup</span>
-    </button>
-    {{/if}}
+    <div class="mf-tab-entry" role="presentation"><button type="button" role="tab" class="mf-tab {{#unless isNewNpc}}is-active{{/unless}}" id="mf-tab-build" aria-controls="mf-panel-build" {{#unless isNewNpc}}aria-selected="true"{{else}}aria-selected="false" tabindex="-1"{{/unless}} data-tab-target="build"><i class="fa-solid fa-compass-drafting"></i><span>Build</span></button><label class="mf-tab-toggle" title="Apply Build section"><input type="checkbox" name="sections.build" {{#if config.sections.build}}checked{{/if}} aria-label="Enable Build"><span></span></label></div>
+    <div class="mf-tab-entry" role="presentation"><button type="button" role="tab" class="mf-tab" id="mf-tab-foundation" aria-controls="mf-panel-foundation" aria-selected="false" tabindex="-1" data-tab-target="foundation"><i class="fa-solid fa-shield-halved"></i><span>Foundation</span></button><label class="mf-tab-toggle" title="Apply Foundation section"><input type="checkbox" name="sections.foundation" {{#if config.sections.foundation}}checked{{/if}} aria-label="Enable Foundation"><span></span></label></div>
+    <div class="mf-tab-entry" role="presentation"><button type="button" role="tab" class="mf-tab" id="mf-tab-boosts" aria-controls="mf-panel-boosts" aria-selected="false" tabindex="-1" data-tab-target="boosts"><i class="fa-solid fa-bolt"></i><span>Traits</span></button><label class="mf-tab-toggle" title="Apply Traits section"><input type="checkbox" name="sections.traits" {{#if config.sections.boosts}}checked{{/if}} aria-label="Enable Traits"><span></span></label></div>
+    <div class="mf-tab-entry" role="presentation"><button type="button" role="tab" class="mf-tab" id="mf-tab-attacks" aria-controls="mf-panel-attacks" aria-selected="false" tabindex="-1" data-tab-target="attacks"><i class="fa-solid fa-swords"></i><span>Attacks</span></button><label class="mf-tab-toggle" title="Apply Attacks section"><input type="checkbox" name="sections.attacks" {{#if config.sections.attacks}}checked{{/if}} aria-label="Enable Attacks"><span></span></label></div>
+    <div class="mf-tab-entry" role="presentation"><button type="button" role="tab" class="mf-tab" id="mf-tab-other-actions" aria-controls="mf-panel-other-actions" aria-selected="false" tabindex="-1" data-tab-target="other-actions"><i class="fa-solid fa-burst"></i><span>Other Actions</span></button><label class="mf-tab-toggle" title="Apply Other Actions section"><input type="checkbox" name="sections.otherActions" {{#if config.sections.otherActions}}checked{{/if}} aria-label="Enable Other Actions"><span></span></label></div>
+    <button type="button" role="tab" class="mf-tab" id="mf-tab-review" aria-controls="mf-panel-review" aria-selected="false" tabindex="-1" data-tab-target="review"><i class="fa-solid fa-clipboard-check"></i><span>Review</span></button>
+    {{#if isGM}}<button type="button" role="tab" class="mf-tab" id="mf-tab-gm-setup" aria-controls="mf-panel-gm-setup" aria-selected="false" tabindex="-1" data-tab-target="gm-setup"><i class="fa-solid fa-gear"></i><span>GM setup</span></button>{{/if}}
   </nav>
 
   <div class="mf-tab-stack">
@@ -83,13 +68,9 @@
     <section class="mf-section mf-tab-panel {{#unless isNewNpc}}is-active{{/unless}}" id="mf-panel-build" role="tabpanel" aria-labelledby="mf-tab-build" data-tab-panel="build" data-section-panel="build" {{#if isNewNpc}}hidden{{/if}}>
       <div class="mf-section-heading">
         <div><span class="mf-step">1</span><h3>Build</h3></div>
-        <label class="mf-section-toggle"><input type="checkbox" name="sections.build" {{#if config.sections.build}}checked{{/if}}> Write selected CR</label>
+        <button type="button" class="mf-tab-apply" data-apply-section="build"><i class="fa-solid fa-check"></i> Apply to NPC</button>
       </div>
-      <div class="mf-quick-section-controls" data-quick-section-controls hidden aria-label="Quick build section controls">
-        <strong>Quick build: included sections</strong>
-        <label><input type="checkbox" data-quick-section="foundation" {{#if config.sections.foundation}}checked{{/if}}> Foundation</label>
-        <label><input type="checkbox" data-quick-section="boosts" {{#if config.sections.boosts}}checked{{/if}}> Boosts</label>
-      </div>
+
       <div data-section-body="build" data-planning-body>
         <div class="mf-grid mf-grid-4">
           <label>Challenge rating
@@ -135,7 +116,7 @@
     <section class="mf-section mf-tab-panel" id="mf-panel-foundation" role="tabpanel" aria-labelledby="mf-tab-foundation" data-tab-panel="foundation" data-section-panel="foundation" hidden>
       <div class="mf-section-heading">
         <div><span class="mf-step">2</span><h3>Foundation &amp; attributes</h3></div>
-        <label class="mf-section-toggle"><input type="checkbox" name="sections.foundation" {{#if config.sections.foundation}}checked{{/if}}> Apply this section</label>
+        <button type="button" class="mf-tab-apply" data-apply-section="foundation"><i class="fa-solid fa-check"></i> Apply to NPC</button>
       </div>
       <div data-section-body="foundation">
         <div class="mf-foundation-controls" data-foundation-apply>
@@ -191,10 +172,7 @@
     <section class="mf-section mf-tab-panel" id="mf-panel-boosts" role="tabpanel" aria-labelledby="mf-tab-boosts" data-tab-panel="boosts" hidden>
       <div class="mf-section-heading mf-library-heading">
         <div><span class="mf-step">3</span><h3>Traits</h3></div>
-        <div class="mf-library-toggles">
-          <label class="mf-section-toggle"><input type="checkbox" name="sections.boosts" {{#if config.sections.boosts}}checked{{/if}}> Apply boosts</label>
-          <label class="mf-section-toggle"><input type="checkbox" name="sections.content" {{#if config.sections.content}}checked{{/if}}> Apply actions &amp; traits</label>
-        </div>
+        <button type="button" class="mf-tab-apply" data-apply-section="traits"><i class="fa-solid fa-check"></i> Apply to NPC</button>
       </div>
       <p class="mf-callout" data-auto-trait-summary hidden></p>
       <p class="mf-help">Select NPC Items from the bundled or linked Item compendiums. Boosts use the same item selection style; one option per boost group can be selected. Hover an item for its full description.</p>
@@ -233,13 +211,13 @@
       {{#each boosts.warnings}}<p class="mf-callout mf-callout-warning">{{this}}</p>{{/each}}
       <div class="mf-preview-grid mf-boost-preview"><div><strong>Selected boosts</strong><span data-preview="boosts">—</span></div></div>
       <ul class="mf-boost-details" data-preview="boost-details" hidden></ul>
-      <p class="mf-help">A disabled Apply toggle preserves that section's existing generated items. Selected Items carry their D&amp;D5e activity and effects onto the NPC; the activity runs natively and Midi-QOL/DAE data supplies supported automation.</p>
+      <p class="mf-help">When the Traits tab is off, existing generated traits and boosts are preserved. Selected Items carry their D&amp;D5e activity and effects onto the NPC; the activity runs natively and Midi-QOL/DAE data supplies supported automation.</p>
     </section>
 
     <section class="mf-section mf-tab-panel" id="mf-panel-attacks" role="tabpanel" aria-labelledby="mf-tab-attacks" data-tab-panel="attacks" data-section-panel="attacks" hidden>
       <div class="mf-section-heading">
         <div><span class="mf-step">4</span><h3>Attacks &amp; riders</h3></div>
-        <label class="mf-section-toggle"><input type="checkbox" name="sections.attacks" {{#if config.sections.attacks}}checked{{/if}}> Apply this section</label>
+        <button type="button" class="mf-tab-apply" data-apply-section="attacks"><i class="fa-solid fa-check"></i> Apply to NPC</button>
       </div>
       <div data-section-body="attacks">
         <div class="mf-subheading-row">
@@ -258,6 +236,12 @@
           <label>Condition automation <select name="riderAutomation">{{#each riderAutomationOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
           <label>Generated item behavior <select name="applyMode">{{#each applyModeOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
         </div>
+        <div class="mf-grid mf-grid-3 mf-burning-settings" data-burning-settings>
+          <label>Burning damage dice<input type="number" name="burningDamage.dice" min="1" max="20" value="{{burningDamage.dice}}"></label>
+          <label>Burning damage die<select name="burningDamage.die">{{#each burningDamage.dieOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+          <label>Damage occurs<select name="burningDamage.timing">{{#each burningDamage.timingOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+        </div>
+        <p class="mf-help" data-burning-budget-note>Burning damage is applied by the rider after failed saves and is shown separately from the FoF budget because its total depends on saves and duration.</p>
         {{#if integration.ready}}
         <p class="mf-help mf-integration-ready"><i class="fa-solid fa-link"></i> Midi-QOL and DAE are active. Automated riders can trigger their save after a hit and apply the condition on failure.</p>
         {{else}}
@@ -346,6 +330,44 @@
     </section>
 
 
+    <section class="mf-section mf-tab-panel" id="mf-panel-other-actions" role="tabpanel" aria-labelledby="mf-tab-other-actions" data-tab-panel="other-actions" data-section-panel="otherActions" hidden>
+      <div class="mf-section-heading"><div><span class="mf-step">5</span><h3>Other actions</h3></div><button type="button" class="mf-tab-apply" data-apply-section="otherActions"><i class="fa-solid fa-check"></i> Apply to NPC</button></div>
+      <div data-section-body="otherActions">
+      <p class="mf-help">Allocate slices of the same FoF DPR target to actions outside Multiattack. The main action receives the unallocated remainder. Choose automatic damage, a save, or an attack roll, then set area targets and cooldowns. Recharge and rest limits are written onto the generated Items. Non-damaging options and defensive features stay in Traits, where their native activity controls action use.</p>
+      <div class="mf-other-action-list">
+        {{#each otherActionRows}}
+        <details class="mf-other-action" data-other-action="{{key}}">
+          <summary><strong>{{label}}</strong><label class="mf-switch" onclick="event.stopPropagation()"><input type="checkbox" name="otherActions.{{key}}.enabled" {{#if enabled}}checked{{/if}}> Include</label></summary>
+          <div class="mf-grid mf-grid-4" data-action-fields>
+            <label>Item name<input type="text" name="otherActions.{{key}}.name" value="{{name}}" maxlength="80"></label>
+            <label>DPR allocation (%)<input type="number" name="otherActions.{{key}}.share" value="{{share}}" min="0" max="95" step="5"></label>
+            <label>Calculated damage dice<output data-action-dice="{{key}}">—</output></label>
+            <label>Die<select name="otherActions.{{key}}.die">{{#each dieOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+            <label>Damage type<select name="otherActions.{{key}}.damageType">{{#each damageTypeOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+            <label>Resolve as<select name="otherActions.{{key}}.resolution">{{#each resolutionOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+            <label data-attack-fields>Attack ability<select name="otherActions.{{key}}.attackAbility">{{#each attackAbilityOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+            <label data-attack-fields>Attack range<select name="otherActions.{{key}}.attackRange">{{#each attackRangeOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+            <label data-attack-fields>Reach / range (ft)<input type="number" name="otherActions.{{key}}.range" value="{{range}}" min="5" max="1000" step="5"></label>
+            <label data-targeting-fields>Target count for DPR estimate<input type="number" name="otherActions.{{key}}.targets" value="{{targets}}" min="1" max="100"></label>
+            <label data-targeting-fields>Area shape<select name="otherActions.{{key}}.area">{{#each areaOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+            <label data-targeting-fields>Area size (ft)<input type="number" name="otherActions.{{key}}.areaSize" value="{{areaSize}}" min="5" max="120" step="5"></label>
+            <label>Use frequency per round<input type="number" name="otherActions.{{key}}.usesPerRound" value="{{usesPerRound}}" min="0.1" max="20" step="0.1"></label>
+            <label data-save-fields>Save ability<select name="otherActions.{{key}}.saveAbility">{{#each saveOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+            <label data-save-fields>On a successful save<select name="otherActions.{{key}}.saveSuccess">{{#each saveSuccessOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+            <label data-save-fields>Save DC ability<select name="otherActions.{{key}}.dcAbility">{{#each abilityOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+            <label>Cooldown<select name="otherActions.{{key}}.cooldown">{{#each cooldownOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+            <label data-recharge-field>Recharge on<input type="number" name="otherActions.{{key}}.recharge" value="{{recharge}}" min="2" max="6"> (d6)</label>
+            <label data-uses-field>Uses per rest<input type="number" name="otherActions.{{key}}.uses" value="{{uses}}" min="1" max="20"></label>
+            {{#if isLegendary}}<label>Legendary actions available per round<input type="number" name="otherActions.{{key}}.legendaryPool" value="{{legendaryPool}}" min="1" max="10"></label><label>Legendary action cost<select name="otherActions.{{key}}.legendaryCost">{{#each legendaryCostOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}
+            {{#if isLair}}<p class="mf-callout">Uses 2014 timing: initiative count 20, losing ties; choose one option per round.</p>{{/if}}
+          </div>
+          <p class="mf-other-action-preview" data-other-preview="{{key}}">Current estimate: {{targetDpr}} target DPR allocation · {{averagePerRound}} generated DPR</p>
+        </details>
+        {{/each}}
+      </div>
+      </div>
+    </section>
+
     <section class="mf-preview mf-tab-panel" id="mf-panel-review" role="tabpanel" aria-labelledby="mf-tab-review" data-tab-panel="review" hidden>
       <div class="mf-section-heading"><div><span class="mf-step"><i class="fa-solid fa-chart-line"></i></span><h3>Review &amp; sanity check</h3></div></div>
       <div class="mf-review-sections">
@@ -354,6 +376,7 @@
         <div><strong>Boosts</strong><span data-preview="section-boosts">—</span></div>
         <div><strong>Attacks</strong><span data-preview="section-attacks">—</span></div>
         <div><strong>NPC content</strong><span data-preview="section-content">—</span></div>
+        <div><strong>Other actions</strong><span data-preview="section-otherActions">—</span></div>
       </div>
       <div class="mf-metrics">
         <div><span>FoF baseline</span><strong data-preview="baseline">—</strong></div>
@@ -363,7 +386,8 @@
       </div>
       <div class="mf-preview-grid">
         <div><strong>Existing damage</strong><span data-preview="existing-dpr">—</span></div>
-        <div><strong>Generated attacks</strong><span data-preview="generated-dpr">—</span></div>
+        <div><strong>Generated DPR</strong><span data-preview="generated-dpr">—</span></div>
+        <div><strong>Shared damage budget</strong><span data-preview="budget-breakdown">—</span></div>
         <div><strong>Routine</strong><span data-preview="routine">—</span></div>
         <div><strong>Primary</strong><span data-preview="primary">—</span></div>
         <div><strong>Secondary</strong><span data-preview="secondary">—</span></div>

@@ -123,6 +123,9 @@ function riderSaveDcFormula(attack, plan) {
 function buildRiderEffect(attack, effectId, plan) {
   const label = RIDERS[attack.rider] ?? attack.rider;
   const isBurning = attack.rider === "burning";
+  const burn = plan.config.burningDamage ?? { dice: 1, die: 6, timing: "end" };
+  const ongoingFormula = `${burn.dice}d${burn.die}`;
+  const timingLabel = burn.timing === "start" ? "start" : "end";
   return {
     _id: effectId,
     name: label,
@@ -141,14 +144,14 @@ function buildRiderEffect(attack, effectId, plan) {
       startTurn: null
     },
     description: isBurning
-      ? `<p>The target takes 1d6 fire damage at the end of each of its turns, then repeats the ${attack.saveAbility.toUpperCase()} save against this effect's DC. On a success, the flames are extinguished.</p>`
+      ? `<p>The target takes ${ongoingFormula} fire damage at the ${timingLabel} of each of its turns, then repeats the ${attack.saveAbility.toUpperCase()} save against this effect's DC. On a success, the flames are extinguished.</p>`
       : `<p>Applied by ${escapeHtml(attack.weapon.name)} after a failed ${attack.saveAbility.toUpperCase()} saving throw. Remove the condition when its rules allow.</p>`,
     transfer: false,
     statuses: isBurning ? [] : [attack.rider],
     flags: isBurning && plan.config.riderAutomation === "midi"
       ? {
           "midi-qol": {
-            OverTime: `turn=end, damageRoll=1d6, damageType=fire, saveDC=${riderSaveDcFormula(attack, plan)}, saveAbility=${attack.saveAbility}, saveCount=1-, damageBeforeSave=true, label=Burning`
+            OverTime: `turn=${burn.timing}, damageRoll=${ongoingFormula}, damageType=fire, saveDC=${riderSaveDcFormula(attack, plan)}, saveAbility=${attack.saveAbility}, saveCount=1-, damageBeforeSave=true, label=Burning`
           }
         }
       : {}
@@ -166,7 +169,7 @@ export function buildWeaponItem(attack, plan, { idFactory, setId, role }) {
 
   const riderText = riderActivity
     ? attack.rider === "burning"
-      ? `<p><strong>Burning.</strong> On a hit, the target must succeed on a [[/save activity=${riderActivity.id} format=long]] or catch fire. The flames deal 1d6 fire damage at the end of each of the target's turns; it repeats the save then, ending the effect on a success.</p>`
+      ? `<p><strong>Burning.</strong> On a hit, the target must succeed on a [[/save activity=${riderActivity.id} format=long]] or catch fire. The flames deal ${plan.config.burningDamage.dice}d${plan.config.burningDamage.die} fire damage at the ${plan.config.burningDamage.timing} of each of the target's turns; it repeats the save then, ending the effect on a success.</p>`
       : `<p><strong>Rider.</strong> On a hit, the target must succeed on a [[/save activity=${riderActivity.id} format=long]] or be &Reference[condition=${attack.rider}].</p>`
     : "";
 
@@ -254,6 +257,83 @@ export function buildTertiaryItem(plan, { idFactory, setId }) {
         max: String(tertiary.usesPerRound),
         recovery: [{ period: "turnStart", type: "recoverAll" }]
       },
+      activities: { [id]: activity }
+    }
+  };
+}
+
+export function buildOtherActionItem(action, category, plan, { idFactory, setId }) {
+  if (!action?.enabled) return null;
+  const id = idFactory();
+  const save = action.resolution === "save";
+  const attackRoll = action.resolution === "attack";
+  const activationType = category === "action" ? "action" : category;
+  const descriptionLine = category === "lair"
+    ? "On initiative count 20 (losing initiative ties), the creature takes one lair action option. It can’t do so while incapacitated or surprised."
+    : category === "action"
+      ? "The creature uses this action instead of Multiattack."
+      : category === "legendary"
+        ? `The creature can take this legendary action at the end of another creature’s turn, spending ${action.legendaryCost} legendary action${action.legendaryCost === 1 ? "" : "s"}. It regains spent legendary actions at the start of its turn.`
+        : "";
+  const targetText = !attackRoll && action.area !== "none"
+    ? `each creature in a ${action.areaSize}-foot ${action.area}`
+    : !attackRoll && action.targets > 1 ? `each of up to ${action.targets} targets` : "one target";
+  const sentence = attackRoll
+    ? `The creature makes a ${action.attackRange} attack against ${targetText} ([[/attack activity=${id} format=long]]). On a hit, it deals [[/damage activity=${id} format=long]].`
+    : save
+    ? `${targetText[0].toUpperCase()}${targetText.slice(1)} must make a [[/save activity=${id} format=long]]. On a failed save, it takes [[/damage activity=${id} format=long]]${action.saveSuccess === "half" ? "; on a success, it takes half as much damage" : "; on a success, it takes no damage"}.`
+    : `The creature deals [[/damage activity=${id} format=long]] to ${targetText}.`;
+  const activity = {
+    _id: id,
+    type: attackRoll ? "attack" : save ? "save" : "damage",
+    name: action.name,
+    sort: 0,
+    activation: { ...activityActivation(activationType), value: category === "legendary" ? action.legendaryCost : activationType === "action" ? 1 : null },
+    damage: save
+      ? { onSave: action.saveSuccess, parts: [damagePart(action.dice, action.die, action.damageType, idFactory)] }
+      : { critical: { allow: false, bonus: "" }, includeBase: false, parts: [damagePart(action.dice, action.die, action.damageType, idFactory)] }
+  };
+  if (attackRoll) {
+    const damage = damagePart(action.dice, action.die, action.damageType, idFactory);
+    damage.bonus = `@abilities.${action.attackAbility}.mod`;
+    activity.damage.parts = [damage];
+    activity.attack = {
+      ability: action.attackAbility,
+      bonus: plan.config.accuracyMode === "cr" ? String(plan.suggestedAttackBonus) : "",
+      critical: { threshold: null },
+      flat: plan.config.accuracyMode === "cr",
+      type: { value: action.attackRange, classification: "weapon" }
+    };
+    activity.range = { value: action.range, long: null, units: "ft" };
+  }
+  if (!attackRoll && action.area !== "none") {
+    activity.target = {
+      affects: { type: "creature", count: String(action.targets) },
+      template: { contiguous: false, type: action.area, size: String(action.areaSize), width: "", height: "", units: "ft" }
+    };
+  } else {
+    activity.target = { affects: { type: "creature", count: String(attackRoll ? 1 : action.targets) } };
+  }
+  if (save) activity.save = { ability: [action.saveAbility], dc: saveDc(plan, action.dcAbility) };
+  if (action.cooldown !== "atWill") {
+    activity.consumption = { targets: [{ type: "itemUses", value: "1", target: "" }] };
+  }
+  let uses = { spent: 0, max: "", recovery: [] };
+  if (action.cooldown === "recharge") {
+    uses = { spent: 0, max: "1", recovery: [{ period: "recharge", type: "recoverAll", formula: String(action.recharge) }] };
+  } else if (action.cooldown === "shortRest" || action.cooldown === "longRest") {
+    uses = { spent: 0, max: String(action.uses), recovery: [{ period: action.cooldown === "shortRest" ? "sr" : "lr", type: "recoverAll" }] };
+  }
+
+  return {
+    name: action.name,
+    type: "feat",
+    img: category === "lair" ? "icons/environment/settlement/castle.webp" : "icons/skills/melee/strike-sword-steel-yellow.webp",
+    flags: moduleFlags(setId, "other-action", category),
+    system: {
+      description: { value: `<p>${[descriptionLine, sentence].filter(Boolean).join(" ")}</p>`, chat: "", unidentified: "" },
+      type: { value: "monster", subtype: "" },
+      uses,
       activities: { [id]: activity }
     }
   };
