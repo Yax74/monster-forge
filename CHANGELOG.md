@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.15.2
+
+- Added Burning as a Midi-QOL damage-over-time rider: failed initial save applies the effect, it deals 1d6 fire damage at the end of each turn, and a successful repeat save ends it.
+- Filled out the on-hit rider list with the standard D&D conditions; left Exhaustion out because it needs level-based application rather than a status-only effect.
+- Renamed the selector to On-hit rider and clarified the Midi-QOL/DAE setup warning and manual-mode behavior.
+
 ## 1.15.1
 
 - Restored vertical scrolling in the single Monster Forge dialog scroll area by correcting the overflow axis in the Alchemy-style theme.

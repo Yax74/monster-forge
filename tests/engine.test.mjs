@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 
-import { CR_KEYS, FOF_STATS, MODULE_ID } from "../scripts/constants.js";
+import { CR_KEYS, FOF_STATS, MODULE_ID, RIDERS } from "../scripts/constants.js";
 import {
   applyRecommendedAttacks,
   buildDamagePlan,
@@ -459,7 +459,7 @@ test("normalizes stale or invalid saved form values", () => {
       weaponKey: "missing",
       extraType: "chaos",
       extraDie: 20,
-      rider: "stunned",
+      rider: "not-a-rider",
       saveAbility: "luck"
     },
     tertiary: { dice: 0, die: 20, usesPerRound: 99, damageType: "chaos" }
@@ -716,6 +716,43 @@ test("builds optional Midi-QOL rider chaining and a native condition effect", ()
   assert.equal(manualItem.effects.length, 1);
   assert.deepEqual(manualSave.effects, [{ _id: manualItem.effects[0]._id, onSave: false }]);
   assert.equal(manualAttack.midiProperties, undefined);
+});
+
+test("offers the full standard condition set and automates Burning as Midi-QOL damage over time", () => {
+  for (const condition of [
+    "blinded", "charmed", "deafened", "frightened", "grappled", "incapacitated",
+    "invisible", "paralyzed", "petrified", "poisoned", "prone", "restrained",
+    "stunned", "unconscious"
+  ]) {
+    assert.ok(RIDERS[condition], `Missing rider: ${condition}`);
+  }
+
+  const plan = buildDamagePlan({
+    cr: "5",
+    accuracyMode: "cr",
+    saveDcMode: "cr",
+    riderAutomation: "midi",
+    secondaryEnabled: false,
+    primary: { count: 3, weaponKey: "longsword", rider: "burning", saveAbility: "dex" }
+  }, { abilityMods: { str: 4 }, proficiency: 3 });
+  let index = 0;
+  const item = buildWeaponItem(plan.primary, plan, {
+    setId: "burning-set",
+    role: "primary",
+    idFactory: () => `burning-${++index}`
+  });
+  const overtime = item.effects[0].flags["midi-qol"].OverTime;
+  const attack = Object.values(item.system.activities).find((entry) => entry.type === "attack");
+
+  assert.deepEqual(item.effects[0].statuses, []);
+  assert.match(overtime, /turn=end/);
+  assert.match(overtime, /damageRoll=1d6/);
+  assert.match(overtime, /damageType=fire/);
+  assert.match(overtime, /saveAbility=dex/);
+  assert.match(overtime, new RegExp(`saveDC=${plan.suggestedSaveDc}`));
+  assert.match(overtime, /saveCount=1-/);
+  assert.equal(attack.midiProperties.triggeredActivityTargets, "hitTargets");
+  assert.match(item.system.description.value, /end of each of the target's turns/);
 });
 
 test("extracts actor audit stats and excludes generated items from existing offense", () => {

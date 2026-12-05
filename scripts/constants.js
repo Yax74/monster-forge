@@ -1,6 +1,6 @@
 export const MODULE_ID = "monster-forge";
 export const MODULE_TITLE = "Monster Forge";
-export const MODULE_VERSION = "1.15.1";
+export const MODULE_VERSION = "1.15.2";
 
 /**
  * Baseline statistics from the published Forge of Foes monster statistics
@@ -303,10 +303,21 @@ export const ACTOR_SIZES = Object.freeze({
 
 export const RIDERS = Object.freeze({
   none: "None",
+  blinded: "Blinded",
+  burning: "Burning (ongoing fire damage)",
+  charmed: "Charmed",
+  deafened: "Deafened",
+  frightened: "Frightened",
   prone: "Knocked prone",
   grappled: "Grappled",
+  incapacitated: "Incapacitated",
+  invisible: "Invisible",
+  paralyzed: "Paralyzed",
+  petrified: "Petrified",
   poisoned: "Poisoned",
-  restrained: "Restrained"
+  restrained: "Restrained",
+  stunned: "Stunned",
+  unconscious: "Unconscious"
 });
 
 const melee = (overrides = {}) => ({

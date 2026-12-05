@@ -114,12 +114,19 @@ function buildRiderActivity(attack, plan, idFactory, effectId = null) {
   };
 }
 
-function buildRiderEffect(attack, effectId) {
+function riderSaveDcFormula(attack, plan) {
+  return plan.config.saveDcMode === "cr"
+    ? String(plan.suggestedSaveDc)
+    : `@abilities.${attack.weapon.ability}.dc`;
+}
+
+function buildRiderEffect(attack, effectId, plan) {
   const label = RIDERS[attack.rider] ?? attack.rider;
+  const isBurning = attack.rider === "burning";
   return {
     _id: effectId,
     name: label,
-    img: `systems/dnd5e/icons/svg/statuses/${attack.rider}.svg`,
+    img: isBurning ? "icons/svg/fire.svg" : `systems/dnd5e/icons/svg/statuses/${attack.rider}.svg`,
     type: "base",
     system: { changes: [] },
     changes: [],
@@ -133,10 +140,18 @@ function buildRiderEffect(attack, effectId) {
       startRound: null,
       startTurn: null
     },
-    description: `<p>Applied by ${escapeHtml(attack.weapon.name)} after a failed ${attack.saveAbility.toUpperCase()} saving throw. Remove the condition when its rules allow.</p>`,
+    description: isBurning
+      ? `<p>The target takes 1d6 fire damage at the end of each of its turns, then repeats the ${attack.saveAbility.toUpperCase()} save against this effect's DC. On a success, the flames are extinguished.</p>`
+      : `<p>Applied by ${escapeHtml(attack.weapon.name)} after a failed ${attack.saveAbility.toUpperCase()} saving throw. Remove the condition when its rules allow.</p>`,
     transfer: false,
-    statuses: [attack.rider],
-    flags: {}
+    statuses: isBurning ? [] : [attack.rider],
+    flags: isBurning && plan.config.riderAutomation === "midi"
+      ? {
+          "midi-qol": {
+            OverTime: `turn=end, damageRoll=1d6, damageType=fire, saveDC=${riderSaveDcFormula(attack, plan)}, saveAbility=${attack.saveAbility}, saveCount=1-, damageBeforeSave=true, label=Burning`
+          }
+        }
+      : {}
   };
 }
 
@@ -147,10 +162,12 @@ export function buildWeaponItem(attack, plan, { idFactory, setId, role }) {
   const attackActivity = buildAttackActivity(attack, plan, idFactory, automateRider ? riderActivity?.id : null);
   const activities = { [attackActivity.id]: attackActivity.data };
   if (riderActivity) activities[riderActivity.id] = riderActivity.data;
-  const effects = effectId ? [buildRiderEffect(attack, effectId)] : [];
+  const effects = effectId ? [buildRiderEffect(attack, effectId, plan)] : [];
 
   const riderText = riderActivity
-    ? `<p><strong>Rider.</strong> On a hit, the target must succeed on a [[/save activity=${riderActivity.id} format=long]] or be &Reference[condition=${attack.rider}].</p>`
+    ? attack.rider === "burning"
+      ? `<p><strong>Burning.</strong> On a hit, the target must succeed on a [[/save activity=${riderActivity.id} format=long]] or catch fire. The flames deal 1d6 fire damage at the end of each of the target's turns; it repeats the save then, ending the effect on a success.</p>`
+      : `<p><strong>Rider.</strong> On a hit, the target must succeed on a [[/save activity=${riderActivity.id} format=long]] or be &Reference[condition=${attack.rider}].</p>`
     : "";
 
   return {
