@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.2.0 — Statblock quality of life
+
+- Six-column saving throws with direct proficiency toggles, individual and global trait cogs; two-column skills with four-state proficiency cycling and trained-only filtering.
+- Initiative and proficiency bonus in the main sheet, separate defence and language selectors, and compact movement summary.
+- Clear attribute calculation modes instead of duplicated apply switches; independent size, movement and senses management; deterministic average for standard HP dice formulas.
+- Contextual trait descriptions, native unconditional effect previews, numeric roll breakdowns and viewport-aware popovers. Conditional automation remains an estimate.
+- Global ability reset, explicit preserved/modified values and unapplied statblock indicator. Foundry V14 / D&D5e 6.x only.
+
 ## 2.1.0 — Contextual NPC sheet
 
 - Compact identity header with cogs for portrait/name, creature characteristics, CR, role and tier.

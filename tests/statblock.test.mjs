@@ -162,3 +162,43 @@ test("retained Forge AC effects follow native AC mode, without rewriting unrelat
   assert.deepEqual(updates[0].after[1],updates[0].before[1]);
   assert.deepEqual(retainedAcEffectUpdates({items:[item]},{"system.attributes.ac.override":null},["trait1"]),[]);
 });
+
+test("body management is independently migrated and applied",()=>{
+  const actor={system:{attributes:{hp:{max:10,value:10},ac:{override:15},movement:{speeds:{}},senses:{ranges:{}}}}};
+  const config=mergeDefaults({foundation:{manage:{body:false,movement:true},overrides:{size:"lg",speed:45,darkvision:60}}},"5");
+  const plan=buildFoundationPlan(config);
+  const update=buildFoundationActorUpdate(actor,plan,config.sections,{movement:{fly:"30"},senses:{blindsight:10},hover:true});
+  assert.equal(update["system.attributes.movement.speeds.walk"],45);
+  assert.equal(update["system.attributes.movement.speeds.fly"],"30");
+  assert.equal(update["system.traits.size"],undefined);
+  assert.equal(update["system.attributes.senses.ranges.darkvision"],undefined);
+  assert.equal(update["system.attributes.senses.ranges.blindsight"],undefined);
+});
+test("hit dice mode averages valid dice, and rejects unsupported formula on apply",async()=>{
+  const {averageHpFormula}=await import("../scripts/foundation.js");
+  assert.equal(averageHpFormula("8d8 + 16"),52);
+  assert.equal(averageHpFormula("3d6 - 1"),9);
+  assert.equal(averageHpFormula("2d8 + @abilities.con.mod",3),12);
+  assert.equal(averageHpFormula("2d8kh1 + 3"),null);
+  const config=mergeDefaults({foundation:{hpMode:"formula",hpFormula:"8d8 + 16"}},"5");
+  const foundation=buildFoundationPlan(config);
+  assert.equal(foundation.final.hp,52);
+  const invalid=buildFoundationPlan({...config,foundation:{...config.foundation,hpFormula:"bad"}});
+  assert.throws(()=>buildFoundationActorUpdate({system:{}},invalid,config.sections),/valid standard hit dice/);
+});
+test("only unconditional transferable native modifiers enter numeric draft projection",async()=>{
+  const {projectItemModifiers}=await import("../scripts/statblock.js");
+  const effect={transfer:true,system:{conditions:"{}",changes:[
+    {key:"system.rolls.ability.save.bonus",type:"add",value:"1",phase:"initial",conditions:"{}"},
+    {key:"system.rolls.ability.skill.bonus",type:"add",value:"2",conditions:"{}"},
+    {key:"system.attributes.ac.bonus",type:"add",value:"@prof"},
+    {key:"system.abilities.str.value",type:"add",value:"2",conditions:"conditional"},
+    {key:"system.attributes.hp.max",type:"add",value:"2d8"}
+  ]}};
+  const traits=projectItemModifiers([{name:"Veteran",effects:[effect,{...effect,disabled:true}]}],{proficiency:3});
+  assert.equal(customTraitDelta(traits,"save",0),1);
+  assert.equal(customTraitDelta(traits,"skill",0),2);
+  assert.equal(customTraitDelta(traits,"ac",10),3);
+  assert.equal(customTraitDelta(traits,"ability.str",10),0);
+  assert.equal(customTraitDelta(traits,"hp",10),0);
+});

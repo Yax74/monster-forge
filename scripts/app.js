@@ -22,6 +22,7 @@ import {
   getActorCombatProfile,
   getExistingOffensiveItems,
   getGeneratedItems,
+  generatedItemsForSections,
   removeGeneratedItems,
   estimateExistingDpr,
   undoLastOperation
@@ -415,6 +416,7 @@ export function parseForgeForm(form) {
         : field(data, "foundation.species", "preserve"),
       castingAbility: field(data, "foundation.castingAbility", "auto"),
       hpPolicy: field(data, "foundation.hpPolicy", "ratio"),
+      hpMode: field(data,"foundation.hpMode","value"),
       hpFormula: field(data,"foundation.hpFormula",""),
       acMode: field(data,"foundation.acMode","flat"),
       acFormula: field(data,"foundation.acFormula",""),
@@ -423,7 +425,10 @@ export function parseForgeForm(form) {
         hp: data.has("foundation.manage.hp"),
         ac: data.has("foundation.manage.ac"),
         abilities: data.has("foundation.manage.abilities"),
-        body: data.has("foundation.manage.body")
+        body: data.has("foundation.manage.body"),
+        size: data.has("foundation.manage.size"),
+        movement: data.has("foundation.manage.movement"),
+        senses: data.has("foundation.manage.senses")
       },
       overrides: {
         hp: optionalNumberField(data, "foundation.overrides.hp"),
@@ -613,6 +618,10 @@ function buildForgePlan(config, actor) {
   plan.identity = identity;
   plan.boosts = selectBoosts(plan.config.boosts, { actor });
   plan.boosts.impact = calculateBoostImpact(plan.boosts.selected, { actorProfile, foundation, plan });
+  const removed = new Set(config.applyMode==="replace"?generatedItemsForSections(actor, config.sections).map(item=>item.id):[]);
+  plan.retainedPreviewItems = Array.from(actor.items?.values?.()??actor.items??[]).filter(item=>!removed.has(item.id));
+  plan.selectedPreviewItems = config.sections.content?compendiumLibraryItems.filter(item=>config.selectedContent?.includes(item.uuid)):[];
+
   return { actorProfile, effectiveProfile, foundation, plan };
 }
 
@@ -951,7 +960,7 @@ function flattenConfig(value, prefix = "", output = {}) {
 }
 
 function applyProfileToForm(form, config) {
-  const flat = flattenConfig(config);
+  const flat = flattenConfig({...config,foundation:normalizeFoundationConfig(config)});
   for (const element of form.elements) {
     if (!element.name) continue;
     let path = element.name;
@@ -1008,10 +1017,15 @@ function attachListeners(_event, dialog, actor) {
   const root = dialog.element;
   const form = dialog.form ?? root.querySelector("form");
   if (!form) return;
+  const statblockDraft=()=>{const c=parseForgeForm(form);return JSON.stringify({cr:c.cr,foundation:c.foundation,npcFields:c.npcFields,identity:c.newNpc});};
+  let savedStatblock=statblockDraft();
+  const refreshDirty=()=>{const notice=root.querySelector("[data-statblock-dirty]");if(notice)notice.hidden=statblockDraft()===savedStatblock;};
+  form.addEventListener("mf-statblock-saved",()=>{savedStatblock=statblockDraft();refreshDirty();});
   const preview = () => {
     updateContentControls(root, form);
     updateAutoTraitSummary(root, form);
     updatePreview(root, actor);
+    refreshDirty();
   };
   installStatblockControls(root, form, {preview, activate: name => activateTab(root,name), readConfig: () => parseForgeForm(form)});
   const speciesPicker=root.querySelector("[data-new-species-picker]");
@@ -1269,7 +1283,9 @@ async function applyForgeSelection(form, actor, onlySection = null) {
   plan.config.sections=parsed.sections;
   plan.contentItems=applySections.content?await resolveSelectedContent(parsed.selectedContent):[];
   await game.settings.set(MODULE_ID, "defaults", clientDefaultsFrom(plan.config));
-  return applyPlan(actor, plan, { sections: applySections });
+  const result=await applyPlan(actor, plan, { sections: applySections });
+  if(applySections.foundation)form.dispatchEvent(new Event("mf-statblock-saved"));
+  return result;
 }
 
 /** Preserve explicit edits made on an NPC sheet since it was last forged. */
@@ -1337,7 +1353,7 @@ export async function openForge(targetActor = null) {
     if(rawAc && ("calcs" in rawAc || "override" in rawAc)) {
       config.foundation.acMode=nativeAcMode(rawAc);
       if(config.foundation.acMode==="custom")config.foundation.acFormula=rawAc.formulas[0].formula;
-      else if(config.foundation.acMode==="preserve")config.foundation.acFormula="";
+      else if(config.foundation.acMode==="preserve"){config.foundation.acFormula="";config.foundation.manage.ac=false;}
     }
     config.foundation.hpFormula=(actor._source?.system??actor.system)?.attributes?.hp?.formula??"";
     config.foundation.acEquipment={armor:"",shield:""};
@@ -1460,7 +1476,8 @@ export async function createNpcFromScratch() {
     config.foundation = normalizeFoundationConfig(config);
     config.foundation.species = "human";
     config.foundation.overrides = structuredClone(DEFAULTS.foundation.overrides);
-    config.foundation.manage = structuredClone(DEFAULTS.foundation.manage);
+    config.foundation.manage = {...DEFAULTS.foundation.manage,size:true,movement:true,senses:true};
+    config.foundation.hpMode = "value";
     config.foundation.hpPolicy = "full";
     config.foundation.hpFormula = "";
     config.foundation.acMode = "flat";

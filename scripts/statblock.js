@@ -9,7 +9,7 @@ export const SKILLS = {
   prf: "Performance", per: "Persuasion", rel: "Religion", slt: "Sleight of Hand",
   ste: "Stealth", sur: "Survival"
 };
-const TRAITS = { dr: "Resistances", di: "Immunities", dv: "Vulnerabilities", ci: "Condition immunities", languages: "Languages" };
+const TRAITS = { dr: "Resistances", di: "Damage immunities", dv: "Vulnerabilities", ci: "Condition immunities", languages: "Languages" };
 const CONDITIONS = ["blinded","charmed","deafened","exhaustion","frightened","grappled","incapacitated","invisible","paralyzed","petrified","poisoned","prone","restrained","stunned","unconscious"];
 const title = key => key[0].toUpperCase() + key.slice(1);
 const num = (value, minimum, maximum, fallback = 0) => value === "" || value == null || !Number.isFinite(Number(value)) ? fallback : Math.min(maximum, Math.max(minimum, Math.round(Number(value))));
@@ -129,6 +129,7 @@ export function modifierRegistry() {
   numeric("spellDc","Spell save DC bonus","system.bonuses.spell.dc",["add","override"]);
   roll("save","All saving throws","system.rolls.ability.save");
   roll("check","All ability checks","system.rolls.ability.check");
+  roll("skill","All skill checks","system.rolls.ability.skill");
   for(const k of ABILITIES){
     numeric("ability."+k,k.toUpperCase()+" score","system.abilities."+k+".value");
     numeric("saveProf."+k,k.toUpperCase()+" save proficiency","system.abilities."+k+".proficient",["upgrade","downgrade","override"]);
@@ -199,4 +200,35 @@ export function customTraitDelta(traits,target,base) {
     else if(m.operation==="downgrade")value=Math.min(value,m.value);
   }
   return value-base;
+}
+
+// Preview only unconditional native numeric/set changes; never execute macros,
+// expressions or arbitrary module automation while editing a draft.
+export function projectItemModifiers(items, {proficiency=2, includeActorEffects=false}={}) {
+  const registry=modifierRegistry();
+  const targets=new Map(Object.entries(registry).map(([key,def])=>[def.path,key]));
+  targets.set("system.attributes.ac.override","ac");
+  const traits=[];
+  const values=collection=>Array.from(collection?.values?.()??collection??[]);
+  const unconditional=value=>value==null||value===""||value==="{}"||typeof value==="object"&&!Object.keys(value).length;
+  for(const item of items??[]){
+    const mods=[];
+    for(const effect of values(item.effects)){
+      if(effect.disabled||effect.isSuppressed||effect.active===false||(!includeActorEffects&&!effect.transfer)||!unconditional(effect.system?.conditions))continue;
+      for(const change of effect.system?.changes??[]){
+        if(!unconditional(change.conditions)||change.phase&&change.phase!=="initial")continue;
+        const target=targets.get(change.key),def=registry[target];
+        if(!def)continue;
+        const raw=String(change.value??"").trim().replaceAll("@prof",String(proficiency));
+        const number=Number(raw);
+        let operation=change.type;
+        if(def.kind==="mode"&&operation==="add"&&[1,-1].includes(number))operation=number===1?"advantage":"disadvantage";
+        if(def.kind==="set"&&operation==="add")operation="grant";
+        if(!def.ops.includes(operation)||def.kind!=="set"&&(!raw||!Number.isFinite(number)))continue;
+        mods.push({target,operation,value:def.kind==="set"?raw:number});
+      }
+    }
+    if(mods.length)traits.push({name:item.name??"Active effect",modifiers:mods});
+  }
+  return normalizeCustomTraits(traits);
 }

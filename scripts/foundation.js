@@ -130,6 +130,7 @@ export function normalizeFoundationConfig(input = {}) {
       ? source.castingAbility
       : defaults.castingAbility,
     hpPolicy: source.hpPolicy === "full" ? "full" : "ratio",
+    hpMode: source.hpMode === "formula" ? "formula" : "value",
     hpFormula: String(source.hpFormula ?? "").trim().slice(0,200),
     acMode: Object.hasOwn(AC_MODES,source.acMode)?source.acMode:"flat",
     acFormula: String(source.acFormula??"").trim().slice(0,200),
@@ -138,7 +139,10 @@ export function normalizeFoundationConfig(input = {}) {
       hp: manage.hp !== false,
       ac: manage.ac !== false,
       abilities: manage.abilities !== false,
-      body: manage.body !== false
+      body: manage.body !== false,
+      size: manage.size ?? (manage.body !== false),
+      movement: manage.movement ?? (manage.body !== false),
+      senses: manage.senses ?? (manage.body !== false)
     },
     overrides: {
       hp: optionalNumber(rawOverrides.hp, 1, 10000, { integer: true }),
@@ -220,6 +224,20 @@ function finalNumber(override, derived, round = Math.round) {
   return override === "" ? round(derived) : override;
 }
 
+// Deterministic average of standard hit dice expressions; no executable evaluation.
+export function averageHpFormula(formula, con = 0, pb = 2) {
+  const expression = String(formula ?? "").toLowerCase().replaceAll("@abilities.con.mod", String(con)).replaceAll("@prof", String(pb)).replace(/\s/g, "");
+  if (!expression || !/^[+-]?(?:\d+d\d+|\d+)(?:[+-](?:\d+d\d+|\d+))*$/.test(expression)) return null;
+  let sum = 0;
+  for (const term of expression.match(/[+-]?[^+-]+/g) ?? []) {
+    const sign = term.startsWith("-") ? -1 : 1;
+    const [a,b] = term.replace(/^[+-]/,"").split("d").map(Number);
+    if (b !== undefined && (a > 1000 || b < 1 || b > 1000)) return null;
+    sum += sign * (b === undefined ? a : a * (b + 1) / 2);
+  }
+  return Number.isFinite(sum) ? Math.max(1, Math.min(10000, Math.floor(sum))) : null;
+}
+
 export function buildFoundationPlan(inputConfig = {}, actorProfile = {}) {
   const foundation = normalizeFoundationConfig(inputConfig);
   const stats = getCrStats(inputConfig.cr ?? DEFAULTS.cr);
@@ -281,6 +299,10 @@ export function buildFoundationPlan(inputConfig = {}, actorProfile = {}) {
   const abilityMods = Object.fromEntries(
     ABILITIES.map((ability) => [ability, abilityModifier(abilityScores[ability])])
   );
+  if (foundation.hpMode === "formula") {
+    const average = averageHpFormula(foundation.hpFormula, abilityMods.con, proficiency);
+    if (average !== null) final.hp = average;
+  }
   const baseSpeed = species.speed ?? (Number.isFinite(Number(actorProfile.speed)) ? Number(actorProfile.speed) : null);
   const recommendedBody = {
     size: species.size || actorProfile.size || null,
@@ -382,8 +404,8 @@ export function getEffectiveActorProfile(plan, actorProfile = {}, sections = DEF
     proficiency: active.build !== false ? plan.proficiency : actorProfile.proficiency,
     hp: applyFoundation && plan.config.manage.hp ? plan.final.hp : actorProfile.hp,
     ac: applyFoundation && plan.config.manage.ac ? plan.final.ac : actorProfile.ac,
-    speed: applyFoundation && plan.config.manage.body && plan.body.speed !== null ? plan.body.speed : actorProfile.speed,
-    darkvision: applyFoundation && plan.config.manage.body && plan.body.darkvision !== null ? plan.body.darkvision : actorProfile.darkvision,
-    size: applyFoundation && plan.config.manage.body && plan.body.size ? plan.body.size : actorProfile.size
+    speed: applyFoundation && plan.config.manage.movement && plan.body.speed !== null ? plan.body.speed : actorProfile.speed,
+    darkvision: applyFoundation && plan.config.manage.senses && plan.body.darkvision !== null ? plan.body.darkvision : actorProfile.darkvision,
+    size: applyFoundation && plan.config.manage.size && plan.body.size ? plan.body.size : actorProfile.size
   };
 }

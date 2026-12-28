@@ -2,10 +2,10 @@
   "id": "monster-forge",
   "title": "Monster Forge",
   "description": "V14 D&D5e NPC statblock builder with live Forge of Foes budgets, custom passive modifiers, compendium features, and Midi-QOL support.",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "url": "https://github.com/Yax74/monster-forge",
   "manifest": "https://github.com/Yax74/monster-forge/releases/latest/download/module.json",
-  "download": "https://github.com/Yax74/monster-forge/releases/download/v2.1.0/monster-forge.zip",
+  "download": "https://github.com/Yax74/monster-forge/releases/download/v2.2.0/monster-forge.zip",
   "authors": [
     {
       "name": "Yax74",

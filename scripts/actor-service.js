@@ -1,4 +1,4 @@
-import { nativeAcUpdate } from "./foundation.js";
+import { nativeAcUpdate, averageHpFormula } from "./foundation.js";
 import { buildCustomTraitItem, buildNpcFieldsUpdate, normalizeCustomTraits } from "./statblock.js";
 import { ABILITIES, DEFAULTS, MODULE_ID, MODULE_VERSION } from "./constants.js";
 import { buildMultiattackItem, buildOtherActionItem, buildTertiaryItem, buildWeaponItem } from "./item-builder.js";
@@ -127,7 +127,7 @@ export function getGeneratedItems(actor) {
   return actor.items.filter(isGeneratedItem);
 }
 
-function generatedItemsForSections(actor, sections) {
+export function generatedItemsForSections(actor, sections) {
   const active = activeSections(sections);
   return getGeneratedItems(actor).filter((item) => {
     const legacy = Boolean(item.getFlag?.("world", "monsterForge"));
@@ -187,6 +187,7 @@ export function buildFoundationActorUpdate(actor, foundation, sections = DEFAULT
   }
 
   if (foundation.config.manage.hp) {
+    if(foundation.config.hpMode==="formula" && averageHpFormula(foundation.config.hpFormula, foundation.abilityMods.con, foundation.proficiency)===null)throw new Error("Enter a valid standard hit dice formula or use fixed HP.");
     const oldMax = Number(actor.system?.attributes?.hp?.max ?? actor.system?.attributes?.hp?.value) || 0;
     const oldValue = Number(actor.system?.attributes?.hp?.value) || 0;
     const nextMax = Math.max(1, Math.round(foundation.final.hp));
@@ -214,13 +215,14 @@ export function buildFoundationActorUpdate(actor, foundation, sections = DEFAULT
     }
   }
 
-  if (foundation.config.manage.body) {
-    if (foundation.body.size) update["system.traits.size"] = foundation.body.size;
-    if (foundation.body.speed !== null) update[movementPath(actor)] = foundation.body.speed;
-    if (foundation.body.darkvision !== null) update[darkvisionPath(actor)] = foundation.body.darkvision;
-  }
+  if (foundation.config.manage.size && foundation.body.size) update["system.traits.size"] = foundation.body.size;
+  if (foundation.config.manage.movement && foundation.body.speed !== null) update[movementPath(actor)] = foundation.body.speed;
+  if (foundation.config.manage.senses && foundation.body.darkvision !== null) update[darkvisionPath(actor)] = foundation.body.darkvision;
 
-  Object.assign(update, buildNpcFieldsUpdate(actor, npcFields));
+  const fields = npcFields ? {...npcFields} : null;
+  if(fields && !foundation.config.manage.movement){delete fields.movement;delete fields.hover;}
+  if(fields && !foundation.config.manage.senses)delete fields.senses;
+  Object.assign(update, buildNpcFieldsUpdate(actor, fields));
   return update;
 }
 

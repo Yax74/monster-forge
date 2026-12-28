@@ -332,7 +332,7 @@ export function calculateBoostImpact(selected = [], { actorProfile = {}, foundat
   const sections = plan?.config?.sections ?? {};
   const foundationApplied = sections.foundation !== false && foundation?.config?.mode === "apply";
   const baseAc = foundationApplied && foundation.config.manage.ac ? foundation.final.ac : Number(actorProfile.ac) || 0;
-  const baseSpeed = foundationApplied && foundation.config.manage.body && foundation.body.speed !== null ? foundation.body.speed : Number(actorProfile.speed) || 0;
+  const baseSpeed = foundationApplied && foundation.config.manage.movement && foundation.body.speed !== null ? foundation.body.speed : Number(actorProfile.speed) || 0;
   const baseAttack = Number(plan?.primary?.attackBonus ?? plan?.suggestedAttackBonus ?? foundation?.final?.attackBonus) || 0;
   const baseSpellAttack = Number(foundation?.casting?.attackBonus) || 0;
   const baseDc = Number(foundation?.final?.saveDc ?? actorProfile.spellDc) || 0;

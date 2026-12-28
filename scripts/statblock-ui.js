@@ -1,6 +1,6 @@
 import { ABILITIES, DEFAULTS, ACTOR_SIZES, getSpeciesProfiles } from "./constants.js";
-import { abilityModifier, estimateNativeAc } from "./foundation.js";
-import { modifierRegistry, normalizeCustomTraits, customTraitDelta, traitModifierLabel, SKILLS, MOVEMENTS, SENSES, readNpcFields } from "./statblock.js";
+import { abilityModifier, estimateNativeAc, averageHpFormula } from "./foundation.js";
+import { modifierRegistry, normalizeCustomTraits, customTraitDelta, traitModifierLabel, SKILLS, MOVEMENTS, SENSES, readNpcFields, traitOptions, projectItemModifiers } from "./statblock.js";
 import { getBoostCatalog, recommendBoosts } from "./boosts.js";
 import { applyRecommendedAttacks } from "./engine.js";
 
@@ -11,6 +11,13 @@ function button(icon,label,fn) {
 }
 function text(root,selector,value){for(const el of root.querySelectorAll(selector))el.textContent=String(value);}
 const signed = n => (n>=0?"+":"")+n;
+const plain = value => String(value??"").replace(/<[^>]*>/g," ").replace(/\s+/g," ").trim();
+const traitInfo = entry => [plain(entry.description??entry.summary), ({core:"Native effect",activity:"Native activity",midi:"Optional Midi-QOL/DAE automation",manual:"Manual feature"}[entry.automation]??plain(entry.automation))].filter(Boolean).join(" · ") || "No description available.";
+function describe(element, description) {
+  const info=plain(description)||"No description available.";
+  element.title=info;
+  element.setAttribute("aria-description", info);
+}
 const path = (obj,key) => key.split(".").reduce((v,k)=>v?.[k],obj);
 function traitForField(name) {
   if(name==="foundation.overrides.hp")return "hp";
@@ -47,6 +54,7 @@ export function installStatblockControls(root,form,{preview,activate,readConfig}
     if(!included.length)destination.append(node("p","mf-help","No matching custom traits."));
     included.forEach(({trait,index:i})=>{
       const card=node("div","mf-custom-trait-card");
+      describe(card,trait.modifiers.map(traitModifierLabel).join("; "));
       const head=node("div","mf-inline");
       const name=node("input");name.type="text";name.value=trait.name;name.maxLength=80;name.placeholder="Trait name";name.setAttribute("aria-label","Trait name");
       name.addEventListener("input",()=>{trait.name=name.value;publish();});
@@ -94,18 +102,47 @@ export function installStatblockControls(root,form,{preview,activate,readConfig}
   const bank=root.querySelector("[data-popup-bank]");
   root.querySelector(".monster-forge").append(popover);
   let mounted=null, currentAnchor=null;
+  const reposition=()=>{if(currentAnchor&&popover.matches(":popover-open"))positionPopover(currentAnchor);};
+  const observer=new ResizeObserver(reposition);observer.observe(popover);
+  window.addEventListener("resize",reposition);
+  const detach=new MutationObserver(()=>{if(!root.isConnected){window.removeEventListener("resize",reposition);observer.disconnect();detach.disconnect();}});
+  detach.observe(document.body,{childList:true,subtree:true});
+  // Scroll can move the anchor within a Foundry window.
+  root.addEventListener("scroll",reposition,true);
+  const field=name=>form.elements.namedItem(name);
+  const emit=element=>element?.dispatchEvent(new Event("change",{bubbles:true}));
+  const set=(name,value)=>{const el=field(name);if(!el)return;if(el.type==="checkbox")el.checked=Boolean(value);else el.value=String(value??"");};
+  const managed=group=>field("foundation.manage."+group);
+  const profStates=[0,.5,1,2], profNames=["Untrained","Half proficient","Proficient","Expertise"], profIcons=["○","◐","●","✪"];
+  for(const control of root.querySelectorAll("[data-prof-field]")){
+    const canonical=field(control.dataset.profField), label=control.getAttribute("aria-label");
+    control.dataset.profLabel=label;
+    control.addEventListener("click",()=>{
+      if(canonical.type==="checkbox")canonical.checked=!canonical.checked;
+      else canonical.value=String(profStates[(profStates.indexOf(Number(canonical.value))+1)%4]);
+      emit(canonical);
+    });
+  }
+  root.querySelector("[data-trained-only]")?.addEventListener("click",event=>{
+    const el=event.currentTarget;el.setAttribute("aria-pressed",String(el.getAttribute("aria-pressed")!=="true"));preview();
+  });
+  for(const choice of root.querySelectorAll("[data-trait-description]")){describe(choice,choice.dataset.traitDescription);const check=choice.querySelector("input");if(check)describe(check,choice.dataset.traitDescription);}
+
   const closePopup=()=>{if(popover.matches(":popover-open"))popover.hidePopover();};
-  function restoreFields(){if(mounted){bank.append(mounted);mounted=null;}popupTraitList=null;popupTargets=[];}
+  function restoreFields(){if(mounted){mounted.hidden=false;bank.append(mounted);mounted=null;}popupTraitList=null;popupTargets=[];}
   popover.addEventListener("toggle",()=>{if(!popover.matches(":popover-open")){restoreFields();currentAnchor?.focus({preventScroll:true});}});
   root.querySelector(".mf-tabs")?.addEventListener("click",closePopup);
   for(const action of ["undo","remove","delete-profile"])root.querySelector('[data-action="'+action+'"]')?.addEventListener("click",closePopup);
   form.addEventListener("mf-profile-loaded",closePopup);
-  const labels={module:"Module settings",identity:"Identity",characteristics:"Creature characteristics",cr:"Challenge rating",role:"Combat role",tier:"Creature tier",hp:"Hit points",ac:"Armour class",movement:"Movement",senses:"Senses",saves:"Saving throws",skills:"Skills",initiative:"Initiative",defences:"Damage, conditions & languages",legres:"Legendary resistance"};
+  const labels={abilities:"Ability scores",module:"Module settings",identity:"Identity",characteristics:"Creature characteristics",cr:"Challenge rating",role:"Combat role",tier:"Creature tier",hp:"Hit points",ac:"Armour class",movement:"Movement",senses:"Senses",saves:"Saving throws",skills:"Skills",initiative:"Initiative",defences:"Damage, conditions & languages",legres:"Legendary resistance"};
   const groupTargets=key=>Object.keys(registry).filter(target=>{
     if(key==="movement")return target.startsWith("movement.");
     if(key==="senses")return target.startsWith("sense.")||target==="passive.prc";
-    if(key==="saves")return target==="save"||target.startsWith("save.")||target.startsWith("saveProf.");
-    if(key==="skills")return target.startsWith("skill.")||target.startsWith("skillProf.")||target.startsWith("passive.")||target==="check"||target==="check.mode";
+    if(key==="saves")return target==="save"||target==="save.mode";
+    if(key.startsWith("save."))return target===key||target===key+".mode"||target==="saveProf."+key.split(".")[1];
+    if(key==="skills")return ["skill","skill.mode","check","check.mode"].includes(target);
+    if(key.startsWith("skill."))return target===key||target===key+".mode"||target==="skillProf."+key.split(".")[1]||target==="passive."+key.split(".")[1];
+    if(key==="abilities")return ["check","check.mode"].includes(target);
     if(key==="defences")return target.startsWith("trait.");
     if(key.startsWith("ability.")){const ability=key.split(".")[1];return target===key||target==="saveProf."+ability||target.startsWith("save."+ability)||target.startsWith("check."+ability);}
     return target===key||target.startsWith(key+".");
@@ -156,30 +193,100 @@ export function installStatblockControls(root,form,{preview,activate,readConfig}
         traitPanel.append(node("strong",null,"Related library traits"));
         for(const entry of matchingBoosts){
           const field=[...form.querySelectorAll("[data-boost-item]")].find(el=>el.value===entry.id);if(!field)continue;
-          const label=node("label","mf-attribute-option mf-popup-checkbox"),check=node("input");check.type="checkbox";check.checked=field.checked;
-          check.addEventListener("change",()=>{field.checked=check.checked;field.dispatchEvent(new Event("change",{bubbles:true}));for(const el of traitPanel.querySelectorAll("[data-related-boost]"))el.checked=[...form.querySelectorAll("[data-boost-item]")].some(f=>f.value===el.dataset.relatedBoost&&f.checked);});
-          check.dataset.relatedBoost=entry.id;label.append(check,node("span",null,entry.displayName??entry.name));traitPanel.append(label);
+          const choice=button(field.checked?"check":"plus",entry.displayName??entry.name,()=>{
+            field.checked=!field.checked;field.dispatchEvent(new Event("change",{bubbles:true}));
+            for(const el of traitPanel.querySelectorAll("[data-related-boost]")){
+              const checked=[...form.querySelectorAll("[data-boost-item]")].some(f=>f.value===el.dataset.relatedBoost&&f.checked);
+              el.setAttribute("aria-pressed",String(checked));el.querySelector("i").className="fa-solid fa-"+(checked?"check":"plus");
+            }
+          });
+          choice.dataset.relatedBoost=entry.id;choice.setAttribute("aria-pressed",String(field.checked));
+          choice.append(node("span",null,entry.displayName??entry.name));describe(choice,traitInfo(entry));traitPanel.append(choice);
         }
       }
       const browse=button("book","Browse trait library",()=>{closePopup();activate("boosts");});browse.append(node("span",null,"Browse trait library"));traitPanel.append(browse);
       popover.append(body,traitPanel);switchPanel(false);
     }else popover.append(body);
-    if(!input&&key==="movement")input=form.elements.namedItem("foundation.overrides.speed");
-    if(input){
-      if(input.dataset.recommended!=null)body.append(node("p","mf-attribute-status","Recommended: "+input.dataset.recommended+" · "+(input.value===""?"Automatic":"Manual override")));
-      if(key!=="ac")proxyControl(body,input,key==="movement"?"Walking speed":key==="ac"?"Base AC":title);
-    }
-    const group=key.startsWith("ability.")?"abilities":key==="movement"||key==="senses"||key==="characteristics"?"body":key;
-    const groupLabel={hp:"Apply hit points",ac:"Apply armour class",body:"Apply size, speed & vision",abilities:"Apply all ability scores"}[group];
-    if(groupLabel)proxyControl(body,form.elements.namedItem("foundation.manage."+group),groupLabel);
-    if(group==="hp")proxyControl(body,form.elements.namedItem("foundation.hpPolicy"),"Current HP after apply");
+    if(!input&&key==="movement")input=field("foundation.overrides.speed");
+    if(!input&&key==="senses")input=field("foundation.overrides.darkvision");
+    const group=key.startsWith("ability.")?"abilities":key==="characteristics"?"size":key;
+    if(input?.dataset.recommended!=null)body.append(node("p","mf-attribute-status","Recommended: "+input.dataset.recommended+(input.value===""?" · Automatic":" · Manual override")));
     const fields=bank?.querySelector('[data-attribute-fields="'+CSS.escape(key)+'"]');
     if(fields){mounted=fields;body.append(fields);}
+    const controls=node("div","mf-mode-controls");body.prepend(controls);
+    const addSelect=(label,entries,value,change)=>{
+      const row=node("label","mf-popup-mode");row.append(node("span",null,label),select(entries,value,change));controls.append(row);return row.lastElementChild;
+    };
+    const manage=key.startsWith("ability.")?null:managed(group);
+    const resetValue=()=>{if(input)input.value="";};
+    const setManaged=value=>{if(manage)manage.checked=value;};
+    const renderInput=()=>{base.replaceChildren();if(input)proxyControl(base,input,key==="movement"?"Walking speed":key==="senses"?"Darkvision":title);};
+    const base=node("div","mf-popup-base");
     if(key==="ac"){
-      // Selecting a calculation is a live draft change; show the base edit when appropriate.
-      const mode=form.elements.namedItem("foundation.acMode"),base=form.elements.namedItem("foundation.overrides.ac");
-      const sync=()=>{let row=body.querySelector("[data-ac-base-proxy]");if(!row){row=node("div");row.dataset.acBaseProxy="";body.append(row);}row.replaceChildren();if(["flat","natural"].includes(mode.value))proxyControl(row,base,mode.value==="natural"?"Natural armour base":"Flat AC");};
-      sync();mode.addEventListener("change",sync,{signal:popupAbort.signal});
+      const mode=field("foundation.acMode"),ac=field("foundation.overrides.ac");
+      const source=mode.closest("label");source.hidden=true;
+      const options=[["preserve","Preserve existing"],["recommended","Recommended"],...Array.from(mode.options).filter(o=>o.value!=="preserve").map(o=>[o.value,o.textContent])];
+      const current=!manage.checked?"preserve":mode.value==="flat"&&ac.value===""?"recommended":mode.value;
+      const sync=choice=>{
+        setManaged(choice!=="preserve");mode.value=choice==="recommended"?"flat":choice;
+        if(choice==="recommended")ac.value="";
+        else if(["flat","natural"].includes(choice)&&ac.value==="")ac.value=ac.dataset.recommended??"10";
+        base.replaceChildren();
+        if(["flat","natural"].includes(choice))proxyControl(base,ac,choice==="natural"?"Natural armour base":"Flat AC");
+        if(fields)fields.hidden=choice==="preserve"||choice==="recommended"||choice==="flat";
+      };
+      addSelect("Calculation",options,current,choice=>{sync(choice);preview();reposition();});
+      // Do not change the draft just by opening settings.
+      base.replaceChildren();if(["flat","natural"].includes(current))proxyControl(base,ac,current==="natural"?"Natural armour base":"Flat AC");
+      if(fields)fields.hidden=["preserve","recommended","flat"].includes(current);
+      controls.append(base);
+    }else if(key==="hp"){
+      const hpMode=field("foundation.hpMode");
+      const current=!manage.checked?"preserve":hpMode.value==="formula"?"formula":input.value===""?"recommended":"fixed";
+      const details=node("div","mf-popup-settings");controls.append(base,details);
+      const sync=(choice,change)=>{
+        if(change){setManaged(choice!=="preserve");hpMode.value=choice==="formula"?"formula":"value";if(choice==="recommended")resetValue();if(choice==="fixed"&&input.value==="")input.value=input.dataset.recommended??"1";}
+        base.replaceChildren();details.replaceChildren();
+        if(choice==="fixed")renderInput();
+        if(choice!=="preserve")proxyControl(details,field("foundation.hpPolicy"),"Current HP after apply");
+        if(fields)fields.hidden=choice!=="formula";
+      };
+      const mode=addSelect("Maximum HP",[["preserve","Preserve existing"],["recommended","Recommended"],["fixed","Fixed value"],["formula","Hit dice formula"]],current,choice=>{sync(choice,true);preview();reposition();});
+      controls.prepend(mode.parentElement);sync(current,false);
+    }else if(manage){
+      const current=!manage.checked?"preserve":input&&input.value===""?"recommended":"custom";
+      const options=key==="abilities"?[["preserve","Preserve all scores"],["custom","Apply edited scores"]]:[["preserve","Preserve existing"],["recommended","Recommended"],["custom","Custom"]];
+      const mode=addSelect("Mode",options,current==="recommended"&&key==="abilities"?"custom":current,choice=>{
+        setManaged(choice!=="preserve");
+        if(choice==="recommended"){resetValue();if(key==="characteristics")set("foundation.overrides.size","");}
+        if(choice==="custom"&&input&&input.value==="")input.value=input.dataset.recommended??"0";
+        base.replaceChildren();if(choice==="custom"&&input)renderInput();
+        if(fields&&key!=="characteristics")fields.hidden=choice==="preserve";
+        preview();reposition();
+      });
+      if(current==="custom"&&input)renderInput();controls.append(base);
+      if(fields&&key!=="characteristics")fields.hidden=current==="preserve";
+      if(key==="abilities"){
+        const reset=button("rotate-left","Reset all scores to recommended",()=>{
+          if(!window.confirm("Reset all six ability score overrides to recommended values?"))return;
+          for(const ability of ABILITIES)set("foundation.overrides.abilities."+ability,"");
+          setManaged(true);mode.value="custom";preview();
+        });reset.append(node("span",null,"Reset all to recommended"));controls.append(reset);
+      }
+    }else if(input)proxyControl(controls,input,title);
+    if(key==="saves"||key==="skills")body.append(node("p","mf-help","Click the proficiency circles on the statblock. Use Traits here for global roll modifiers, or the individual cog for a specific roll."));
+    if(key.startsWith("save.")||key.startsWith("skill.")){
+      const isSave=key.startsWith("save."),id=key.split(".")[1],canonical=field("npcFields."+(isSave?"saveProficiencies.":"skills.")+id);
+      const options=isSave?[["0","Untrained"],["1","Proficient"]]:[[0,"Untrained"],[.5,"Half proficiency"],[1,"Proficient"],[2,"Expertise"]];
+      addSelect("Proficiency",options,isSave?Number(canonical.checked):canonical.value,value=>{if(isSave)canonical.checked=value==="1";else canonical.value=value;emit(canonical);});
+    }
+    if(key.startsWith("trait.")&&fields){
+      const values=fields.querySelector("select[multiple]"),chips=fields.querySelector("[data-choice-chips]");
+      chips.replaceChildren();
+      for(const option of values.options){
+        const chip=node("button","mf-choice-chip",option.textContent);chip.type="button";chip.setAttribute("aria-pressed",String(option.selected));
+        chip.addEventListener("click",()=>{option.selected=!option.selected;chip.setAttribute("aria-pressed",String(option.selected));emit(values);});chips.append(chip);
+      }
     }
     popover.showPopover();
     positionPopover(anchor);
@@ -187,6 +294,7 @@ export function installStatblockControls(root,form,{preview,activate,readConfig}
   let popupAbort=new AbortController();
   function positionPopover(anchor){
     const rect=anchor.getBoundingClientRect(),width=popover.offsetWidth,height=popover.offsetHeight;
+    popover.style.margin="0";
     popover.style.left=Math.max(8,Math.min(rect.left+rect.width/2-width/2,window.innerWidth-width-8))+"px";
     popover.style.top=Math.max(8,Math.min(window.innerHeight-height-8,rect.bottom+height+8<=window.innerHeight?rect.bottom+6:rect.top-height-6))+"px";
   }
@@ -212,8 +320,20 @@ export function installStatblockControls(root,form,{preview,activate,readConfig}
     const bump=delta=>{
       if(input.value && !Number.isFinite(Number(input.value))){globalThis.ui?.notifications?.warn("Edit this formula directly to change it.");return;}
       const current=input.value===""?Number(input.dataset.recommended??0):Number(input.value);
-      input.value=String(Math.round(Math.max(min,Math.min(max,current+delta*step))*100)/100);emit();
+      input.value=String(Math.round(Math.max(min,Math.min(max,current+delta*step))*100)/100);
+      if(name==="foundation.overrides.hp"){set("foundation.manage.hp",true);set("foundation.hpMode","value");}
+      if(name==="foundation.overrides.ac"){set("foundation.manage.ac",true);if(!["flat","natural"].includes(field("foundation.acMode").value))set("foundation.acMode","flat");}
+      if(name==="foundation.overrides.speed")set("foundation.manage.movement",true);
+      if(name.startsWith("foundation.overrides.abilities."))set("foundation.manage.abilities",true);
+      emit();
     };
+    input.addEventListener("input",event=>{
+      if(!event.isTrusted)return;
+      if(name==="foundation.overrides.hp"){set("foundation.manage.hp",true);set("foundation.hpMode","value");}
+      if(name==="foundation.overrides.ac"){set("foundation.manage.ac",true);set("foundation.acMode","flat");}
+      if(name==="foundation.overrides.speed")set("foundation.manage.movement",true);
+      if(name.startsWith("foundation.overrides.abilities."))set("foundation.manage.abilities",true);
+    });
     const decrease=button("minus","Decrease "+fieldLabel,()=>bump(-1));
     if(controls&&!vital)controls.append(decrease);else wrap.prepend(decrease);
     const increase=button("plus","Increase "+fieldLabel,()=>bump(1));
@@ -224,9 +344,12 @@ export function installStatblockControls(root,form,{preview,activate,readConfig}
     const reset=button("rotate-left",auto?"Reset "+fieldLabel+" to recommendation":"Restore default "+fieldLabel,()=>{
       if(auto){
         input.value="";
+        if(name==="foundation.overrides.hp"){set("foundation.manage.hp",true);set("foundation.hpMode","value");}
+        if(name==="foundation.overrides.speed")set("foundation.manage.movement",true);
+        if(name.startsWith("foundation.overrides.abilities."))set("foundation.manage.abilities",true);
         if(name==="foundation.overrides.ac"){
           const acMode=form.elements.namedItem("foundation.acMode");
-          if(acMode&&!["flat","natural"].includes(acMode.value))acMode.value="flat";
+          if(acMode)acMode.value="flat";set("foundation.manage.ac",true);
         }
       }
       else if(["primary.count","secondary.count"].includes(name)){
@@ -269,12 +392,15 @@ export function installStatblockControls(root,form,{preview,activate,readConfig}
         if(item?.documentName!=="Item")return;
         const matching=[...form.querySelectorAll("input[name='content.items']")].find(el=>el.value===item.uuid);
         if(matching)matching.checked=true;
-        else addImportedItem(root,item.uuid,item.name);
+        else addImportedItem(root,item.uuid,item.name,item.system?.description?.value);
         preview();
       }catch(error){ui.notifications.warn("Cannot import this Item: "+error.message);}
     });
   }
-  for(const uuid of [...root.querySelectorAll("[data-imported-uuid]")])uuid.querySelector("button")?.addEventListener("click",()=>{uuid.remove();preview();});
+  for(const row of root.querySelectorAll("[data-imported-uuid]")){
+    row.querySelector("button")?.addEventListener("click",()=>{row.remove();preview();});
+    Promise.resolve(fromUuid(row.dataset.importedUuid)).then(item=>{if(item)describe(row,item.system?.description?.value);}).catch(()=>{});
+  }
   form.addEventListener("mf-profile-loaded",()=>{
     reload();
     // Profile JSON may reference an Item not found in the configured library.
@@ -284,16 +410,16 @@ export function installStatblockControls(root,form,{preview,activate,readConfig}
       const box=root.querySelector("[data-sheet-imported-items]");
       box?.replaceChildren();
       for(const uuid of selected)if(![...form.querySelectorAll("input[name='content.items']")].some(el=>el.value===uuid)){
-        const row=addImportedItem(root,uuid,uuid);fromUuid(uuid).then(item=>{if(item)row.querySelector("span").textContent=item.name;}).catch(()=>{});
+        const row=addImportedItem(root,uuid,uuid);fromUuid(uuid).then(item=>{if(item){row.querySelector("span").textContent=item.name;describe(row,item.system?.description?.value);}}).catch(()=>{});
       }
     }catch{}
     preview();
   });
-  function addImportedItem(root,uuid,name){
+  function addImportedItem(root,uuid,name,description){
     const row=node("div","mf-sheet-item");row.dataset.importedUuid=uuid;
     const input=node("input");input.type="checkbox";input.name="content.items";input.value=uuid;input.checked=true;input.hidden=true;
     row.append(input,node("span",null,name),button("trash","Remove imported trait",()=>{row.remove();preview();}));
-    root.querySelector("[data-sheet-imported-items]").append(row);return row;
+    describe(row,description);root.querySelector("[data-sheet-imported-items]").append(row);return row;
   }
   return {addTrait};
 }
@@ -335,7 +461,9 @@ const titleCase=key=>key[0].toUpperCase()+key.slice(1);
 // Draft preview, not a simulation of arbitrary external Active Effects or formulas.
 export function sheetStatSummary(config,foundation,traits=[],actor) {
   const fields=config.npcFields??readNpcFields(actor);
-  const abilityMods={},saves={},skills={},saveLabels=[],skillLabels=[];
+  const abilityMods={},scores={},saves={},skills={},saveLabels=[],skillLabels=[],saveBreakdowns={},skillBreakdowns={},saveModes={},skillModes={},trainedSkills={};
+  const raw=actor?._source?.system??actor?.system??{};
+  const numeric=v=>Number.isFinite(Number(v))?Number(v):0;
   const modifiers=normalizeCustomTraits(traits).flatMap(t=>t.modifiers);
   const hasMode=targets=>{
     const modes=modifiers.filter(m=>targets.includes(m.target));
@@ -344,24 +472,33 @@ export function sheetStatSummary(config,foundation,traits=[],actor) {
   };
   for(const key of ABILITIES){
     const base=foundation.abilities[key];
-    const mod=abilityModifier(base+customTraitDelta(traits,"ability."+key,base));
+    const mod=abilityModifier(scores[key]=base+customTraitDelta(traits,"ability."+key,base));
     abilityMods[key]=mod;
     const baseProf=Number(fields.saveProficiencies?.[key]??0);
     const prof=baseProf+customTraitDelta(traits,"saveProf."+key,baseProf);
-    const bonus=customTraitDelta(traits,"save",0)+customTraitDelta(traits,"save."+key,0);
-    saves[key]=mod+Math.floor(prof*foundation.proficiency)+bonus;
+    const native=numeric(raw.rolls?.ability?.save?.bonus)+numeric(raw.abilities?.[key]?.save?.roll?.bonus);
+    const bonus=customTraitDelta(traits,"save",0)+customTraitDelta(traits,"save."+key,0)+native;
+    const pb=Math.floor(prof*foundation.proficiency);
+    saves[key]=mod+pb+bonus;
+    saveModes[key]=hasMode(["save.mode","save."+key+".mode"]);
+    saveBreakdowns[key]=key.toUpperCase()+" "+signed(mod)+" · proficiency "+signed(pb)+" · bonuses "+signed(bonus)+" = "+signed(saves[key]);
     if(prof||bonus||hasMode(["save.mode","save."+key+".mode"]))saveLabels.push(ABILITY_NAMES[key]+" "+signed(saves[key]));
   }
   for(const [key,label] of Object.entries(SKILLS)){
     const ability=actor?._source?.system?.skills?.[key]?.ability??SKILL_ABILITIES[key];
     const baseProf=Number(fields.skills?.[key]??0);
     const prof=baseProf+customTraitDelta(traits,"skillProf."+key,baseProf);
-    const bonus=customTraitDelta(traits,"check",0)+customTraitDelta(traits,"check."+ability,0)+customTraitDelta(traits,"skill."+key,0);
-    skills[key]=(abilityMods[ability]??0)+Math.floor(prof*foundation.proficiency)+bonus;
+    const native=numeric(raw.rolls?.ability?.check?.bonus)+numeric(raw.rolls?.ability?.skill?.bonus)+numeric(raw.abilities?.[ability]?.check?.roll?.bonus)+numeric(raw.skills?.[key]?.roll?.bonus);
+    const bonus=customTraitDelta(traits,"check",0)+customTraitDelta(traits,"skill",0)+customTraitDelta(traits,"check."+ability,0)+customTraitDelta(traits,"skill."+key,0)+native;
+    const pb=Math.floor(prof*foundation.proficiency);
+    skills[key]=(abilityMods[ability]??0)+pb+bonus;
+    skillModes[key]=hasMode(["check.mode","skill.mode","check."+ability+".mode","skill."+key+".mode"]);
+    trainedSkills[key]=!!(prof||bonus||skillModes[key]);
+    skillBreakdowns[key]=ability.toUpperCase()+" "+signed(abilityMods[ability]??0)+" · proficiency "+signed(pb)+" · bonuses "+signed(bonus)+" = "+signed(skills[key]);
     if(prof||bonus||hasMode(["check.mode","check."+ability+".mode","skill."+key+".mode"]))skillLabels.push(label+" "+signed(skills[key]));
   }
   const perceptionAbility=actor?._source?.system?.skills?.prc?.ability??"wis";
-  const passive=10+skills.prc+customTraitDelta(traits,"passive.prc",0)+5*hasMode(["check.mode","check."+perceptionAbility+".mode","skill.prc.mode"]);
+  const passive=10+skills.prc+customTraitDelta(traits,"passive.prc",0)+5*hasMode(["check.mode","skill.mode","check."+perceptionAbility+".mode","skill.prc.mode"]);
   const rangeLabel=(key,raw,target)=>{
     if(raw!=null&&raw!==""&&!Number.isFinite(Number(raw)))return titleCase(key)+" (formula)";
     const base=Number(raw)||0;
@@ -371,11 +508,31 @@ export function sheetStatSummary(config,foundation,traits=[],actor) {
   const senses=["darkvision",...SENSES].map(k=>rangeLabel(k,k==="darkvision"?foundation.body.darkvision:fields.senses?.[k],"sense")).filter(Boolean);
   const movement=["walk",...MOVEMENTS].map(k=>rangeLabel(k,k==="walk"?foundation.body.speed:fields.movement?.[k],"movement")).filter(Boolean);
   if(fields.hover)movement.push("Hover");
-  return {abilityMods,saves,skills,saveSummary:saveLabels.join(", ")||"None proficient",skillSummary:skillLabels.join(", ")||"None proficient",senseSummary:[...senses,"Passive Perception "+passive].join(", "),movementSummary:movement.join(", ")||"—"};
+  return {abilityMods,scores,saves,skills,saveBreakdowns,skillBreakdowns,saveModes,skillModes,trainedSkills,saveSummary:saveLabels.join(", ")||"None proficient",skillSummary:skillLabels.join(", ")||"None proficient",senseSummary:[...senses,"Passive Perception "+passive].join(", "),movementSummary:movement.join(", ")||"—"};
 }
 
 export function updateStatblockView(root,form,config,foundation,plan,activate,actor) {
-  const traits=config.sections.boosts?config.customTraits??[]:[];
+  const customTraits=config.sections.boosts?config.customTraits??[]:[];
+  const impact=config.sections.boosts?plan.boosts.impact??{}:{};
+  const boostModifiers=Object.entries({save:impact.saves,ac:impact.ac,initiative:impact.initiative,"movement.walk":impact.speed}).filter(([,value])=>Number(value)).map(([target,value])=>({target,operation:"add",value}));
+  const retained=projectItemModifiers(plan.retainedPreviewItems,{proficiency:foundation.proficiency});
+  const selected=projectItemModifiers(plan.selectedPreviewItems,{proficiency:foundation.proficiency});
+  const direct=projectItemModifiers([{name:"Actor effects",effects:Array.from(actor?.effects?.values?.()??actor?.effects??[]).filter(effect=>!effect.transfer)}],{proficiency:foundation.proficiency,includeActorEffects:true});
+  const traits=[...retained,...direct,...selected,...customTraits,{name:"Selected library boosts",modifiers:boostModifiers}];
+  const raw=actor?._source?.system??actor?.system??{};
+  const live=actor?.system??{};
+  const manage=foundation.config.manage;
+  const apply=config.sections.foundation&&foundation.config.mode==="apply";
+  const baseFoundation={...foundation,abilities:{...foundation.abilities},body:{...foundation.body}};
+  if(!apply||!manage.abilities)for(const k of ABILITIES)baseFoundation.abilities[k]=raw.abilities?.[k]?.value??foundation.abilities[k];
+  if(!apply||!manage.movement)baseFoundation.body.speed=Number(raw.attributes?.movement?.speeds?.walk??live.attributes?.movement?.speeds?.walk??foundation.body.speed)||0;
+  if(!apply||!manage.senses)baseFoundation.body.darkvision=raw.attributes?.senses?.ranges?.darkvision??foundation.body.darkvision;
+  if(!apply||!manage.size)baseFoundation.body.size=raw.traits?.size??foundation.body.size;
+  if(!config.sections.build)baseFoundation.proficiency=live.attributes?.prof??foundation.proficiency;
+  const fields={...(apply?config.npcFields:readNpcFields(actor))??readNpcFields(actor)};
+  const originals=readNpcFields(actor);
+  if(!manage.movement){fields.movement=originals.movement;fields.hover=originals.hover;}
+  if(!manage.senses)fields.senses=originals.senses;
   const recommend={...foundation.derived,speed:foundation.recommendedBody?.speed??foundation.body.speed,darkvision:foundation.recommendedBody?.darkvision??foundation.body.darkvision};
   for(const ability of ABILITIES)recommend["abilities."+ability]=foundation.recommendedAbilities[ability];
   for(const input of form.querySelectorAll("input[name^='foundation.overrides.']")){
@@ -386,38 +543,73 @@ export function updateStatblockView(root,form,config,foundation,plan,activate,ac
     input.closest(".mf-stat-card")?.classList.toggle("is-overridden",input.value!=="");
     input.title=input.value===""?"Automatic · recommended "+val:"Manual override · recommended "+val;
   }
-  const stats=sheetStatSummary(config,foundation,traits,actor);
+  const stats=sheetStatSummary({...config,npcFields:fields},baseFoundation,traits,actor);
+  const displayRoll=(selector,value,breakdown,mode)=>{
+    for(const el of root.querySelectorAll(selector)){
+      el.textContent=signed(value)+(mode>0?" ↑":mode<0?" ↓":"");
+      describe(el,breakdown+(mode>0?" · Advantage":mode<0?" · Disadvantage":""));
+    }
+  };
+  const trainedOnly=root.querySelector("[data-trained-only]")?.getAttribute("aria-pressed")==="true";
+  for(const el of root.querySelectorAll("[data-prof-field]")){
+    const canonical=form.elements.namedItem(el.dataset.profField);
+    const value=canonical.type==="checkbox"?Number(canonical.checked):Number(canonical.value);
+    const index=[0,.5,1,2].indexOf(value);
+    const label=["Untrained","Half proficient","Proficient","Expertise"][index]??"Untrained";
+    el.textContent=["○","◐","●","✪"][index]??"○";
+    el.dataset.proficiency=String(value);
+    const next=canonical.type==="checkbox"?(value?"Untrained":"Proficient"):["Untrained","Half proficient","Proficient","Expertise"][(index+1)%4];
+    const detail=el.dataset.profLabel+": "+label+". Click for "+next+".";
+    el.setAttribute("aria-label",detail);el.title=detail;
+    if(canonical.type==="checkbox")el.setAttribute("aria-pressed",String(Boolean(value)));
+  }
+  for(const row of root.querySelectorAll("[data-skill-row]"))row.hidden=trainedOnly&&!stats.trainedSkills[row.dataset.skillRow];
   for(const ability of ABILITIES){
     text(root,"[data-sheet-ability-mod='"+ability+"']",signed(stats.abilityMods[ability]));
-    text(root,"[data-sheet-save='"+ability+"']",signed(stats.saves[ability]));
+    displayRoll("[data-sheet-save='"+ability+"']",stats.saves[ability],stats.saveBreakdowns[ability],stats.saveModes[ability]);
+    const input=form.elements.namedItem("foundation.overrides.abilities."+ability);
+    if(input){
+      const card=input.closest(".mf-stat-card");let effective=card.querySelector(".mf-effective-value");
+      if(!effective){effective=node("small","mf-effective-value");input.closest(".mf-stepper").after(effective);}
+      const preserved=!apply||!manage.abilities;
+      effective.hidden=!preserved&&stats.scores[ability]===foundation.abilities[ability];
+      effective.textContent=preserved?"Preserved "+stats.scores[ability]:"Effective "+stats.scores[ability];
+      input.placeholder=String(preserved?baseFoundation.abilities[ability]:input.dataset.recommended);
+    }
   }
-  for(const skill of Object.keys(SKILLS))text(root,"[data-sheet-skill='"+skill+"']",signed(stats.skills[skill]));
+  for(const skill of Object.keys(SKILLS))displayRoll("[data-sheet-skill='"+skill+"']",stats.skills[skill],stats.skillBreakdowns[skill],stats.skillModes[skill]);
   text(root,"[data-sheet-save-summary]",stats.saveSummary);
   text(root,"[data-sheet-skill-summary]",stats.skillSummary);
   text(root,"[data-sheet-sense-summary]",stats.senseSummary);
-  text(root,"[data-sheet-movement-summary]",stats.movementSummary);
-  const fields=config.npcFields??readNpcFields(actor);
+  text(root,"[data-sheet-movement-summary]",stats.movementSummary.split(", ").filter(v=>!v.startsWith("Walk ")).join(" · "));
   const legres=Number(fields.legendaryResistance)||0;
   text(root,"[data-sheet-legres]",Math.max(0,legres+customTraitDelta(traits,"legres",legres))+" uses");
   const initBase=Number(fields.initiative||0);
-  const init=stats.abilityMods.dex+(Number.isFinite(initBase)?initBase:0)+customTraitDelta(traits,"initiative",0)+(config.sections.boosts?plan.boosts.impact?.initiative??0:0);
-  text(root,"[data-sheet-initiative]",Number.isFinite(initBase)?"Total "+signed(init):"Formula-based");
+  const init=stats.abilityMods.dex+(Number.isFinite(initBase)?initBase:0)+customTraitDelta(traits,"initiative",0);
+  text(root,"[data-sheet-initiative]",Number.isFinite(initBase)?signed(init):"—");
+  text(root,"[data-sheet-init-mode]",Number.isFinite(initBase)?"DEX "+signed(stats.abilityMods.dex)+" · bonus "+signed(init-stats.abilityMods.dex):"Formula-based");
+  text(root,"[data-sheet-pb]","PB "+signed(baseFoundation.proficiency));
   const name=form.elements.namedItem("newNpc.name");if(name)text(root,"[data-sheet-name]",name.value||"New Creature");
   const species=config.newNpc.species||foundation.config.species;
   const speciesLabel=getSpeciesProfiles()[species]?.label??species;
   const creatureType=String(config.newNpc.creatureType||"humanoid");
   const creatureLabel=creatureType[0].toUpperCase()+creatureType.slice(1);
-  const size=ACTOR_SIZES[foundation.body.size]??"Medium";
+  const size=ACTOR_SIZES[baseFoundation.body.size]??"Medium";
   text(root,"[data-sheet-characteristics]",size+" "+creatureLabel+(speciesLabel.toLowerCase()===creatureType.toLowerCase()?"":" · "+speciesLabel));
   text(root,"[data-sheet-cr]","CR "+foundation.stats.cr);
   text(root,"[data-sheet-role]",foundation.role.label);
   text(root,"[data-sheet-tier]",foundation.tier.label);
-  const defences=Object.entries(fields.traits??{}).flatMap(([key,v])=>{const values=[...(v.values??[]),v.custom].filter(Boolean);return values.length?[( {dr:"Resist",di:"Immune",dv:"Vulnerable",ci:"Conditions",languages:"Languages"}[key]??key)+": "+values.join(", ")]:[];});
-  text(root,"[data-sheet-defences]",defences.join(" · ")||"None specified");
+  for(const key of ["dr","di","dv","ci","languages"]){
+    const v=fields.traits?.[key]??{};
+    const values=new Set(v.values??[]);
+    for(const t of normalizeCustomTraits(traits))for(const m of t.modifiers)if(m.target==="trait."+key&&m.operation==="grant")values.add(m.value);
+    const labels=traitOptions(key);
+    text(root,"[data-sheet-defence='"+key+"']",[...Array.from(values,v=>labels[v]??v),v.custom].filter(Boolean).join(", ")||"None");
+  }
   const acInput=form.elements.namedItem("foundation.overrides.ac"),acCard=acInput?.closest(".mf-stat-card"),acMode=foundation.config.acMode;
   if(acCard){
-    const computed=estimateNativeAc(foundation,actor);
-    const dynamic=acMode!=="flat";
+    const computed=!apply||!manage.ac?live.attributes?.ac?.value:estimateNativeAc({...foundation,abilityMods:stats.abilityMods},actor);
+    const dynamic=acMode!=="flat"||!apply||!manage.ac;
     const display=acCard.querySelector("[data-native-ac-value]");display.hidden=!dynamic;display.textContent=computed??"—";
     acInput.hidden=dynamic;
     for(const b of acCard.querySelectorAll(".mf-card-stepper button"))b.disabled=dynamic&&acMode!=="natural";
@@ -426,8 +618,8 @@ export function updateStatblockView(root,form,config,foundation,plan,activate,ac
   const img=root.querySelector("[data-sheet-portrait]");if(img){const value=form.elements.namedItem("newNpc.img")?.value||"icons/svg/mystery-man.svg";if(img.getAttribute("src")!==value)img.src=value;}
   const list=root.querySelector("[data-sheet-feature-list]");
   list?.replaceChildren();
-  function addFeature(label,detail,buttons=[]){
-    const row=node("div","mf-sheet-item");const description=node("div");description.append(node("strong",null,label),node("small",null,detail));row.append(description,...buttons);list.append(row);
+  function addFeature(label,detail,buttons=[],tooltip=detail){
+    const row=node("div","mf-sheet-item");const description=node("div");description.append(node("strong",null,label),node("small",null,detail));row.append(description,...buttons);describe(row,tooltip);list.append(row);
   }
   for(const item of plan.boosts.selected){
     const group=getBoostCatalog().groups.find(g=>g.id===item.groupId);
@@ -441,12 +633,12 @@ export function updateStatblockView(root,form,config,foundation,plan,activate,ac
     const buttons=[];
     if(index>=0){const prev=button("minus","Lower rank",()=>changeTo(rankOptions[index-1]?.id));prev.disabled=index===0;const next=button("plus","Higher rank",()=>changeTo(rankOptions[index+1]?.id));next.disabled=index===rankOptions.length-1;buttons.push(prev,next);const recommended=recommendBoosts({role:foundation.config.role,tier:foundation.config.tier}).find(id=>rankOptions.some(entry=>entry.id===id));if(recommended)buttons.push(button("rotate-left","Use recommended rank",()=>changeTo(recommended)));}
     buttons.push(button("trash","Remove trait",()=>changeTo(null)));
-    addFeature(item.displayName??item.name,item.summary??item.automation??"Boost",buttons);
+    addFeature(item.displayName??item.name,item.summary??item.automation??"Boost",buttons,traitInfo(item));
   }
   for(const checkbox of form.querySelectorAll("input[name='content.items']:checked")){
     if(checkbox.closest("[data-imported-uuid]"))continue;
     const label=checkbox.closest("[data-content-entry]")?.querySelector("strong")?.textContent??checkbox.value;
-    addFeature(label,"Compendium trait",[button("trash","Remove trait",()=>{checkbox.checked=false;form.dispatchEvent(new Event("change",{bubbles:true}));})]);
+    addFeature(label,"Compendium trait",[button("trash","Remove trait",()=>{checkbox.checked=false;form.dispatchEvent(new Event("change",{bubbles:true}));})],checkbox.closest("[data-content-entry]")?.querySelector("[data-trait-description]")?.dataset.traitDescription);
   }
 
   if(!list?.childElementCount)list?.append(node("p","mf-help","No selected traits. Add from the library or create a modifier trait."));
@@ -461,12 +653,34 @@ export function updateStatblockView(root,form,config,foundation,plan,activate,ac
   }
   for(const [key,a] of Object.entries(plan.otherActions??{}))row(a.name,key+" · "+a.dice+"d"+a.die+" · "+a.averagePerRound+" average DPR");
   if(!actions?.childElementCount)actions?.append(node("p","mf-help","No generated attacks or optional actions selected."));
-  const estimate=expectedDamageEstimate(plan,traits);
+  const estimate=expectedDamageEstimate(plan,customTraits);
   text(root,"[data-sheet-expected-dpr]",estimate.average+" / round · "+estimate.threeRound+" / 3 rounds");
-  for(const key of ["hp","ac"]){
-    const input=form.elements.namedItem("foundation.overrides."+key);const base=key==="ac"?(estimateNativeAc(foundation,actor)??foundation.final.ac):foundation.final[key];const delta=customTraitDelta(traits,key,base)+(key==="ac"&&config.sections.boosts?(plan.boosts.impact?.ac??0):0);
-    if(input&&delta){input.title+=" · With custom traits "+(base+delta);}
-    const wrap=input?.closest(".mf-stepper");
-    if(wrap){let badge=wrap.parentElement.querySelector("[data-modifier-total]");if(!badge){badge=node("small","mf-modifier-total");badge.dataset.modifierTotal="";wrap.after(badge);}badge.textContent=delta?"With selected traits "+(base+delta):"";badge.hidden=!delta;}
+  for(const key of ["hp","ac","speed"]){
+    const input=form.elements.namedItem("foundation.overrides."+key);
+    const wrap=input?.closest(".mf-stepper");if(!wrap)continue;
+    const group=key==="speed"?"movement":key;
+    const preserved=!apply||!manage[group];
+    const formula=key==="hp"&&foundation.config.hpMode==="formula";
+    const base=key==="ac"?(preserved?live.attributes?.ac?.value:estimateNativeAc({...foundation,abilityMods:stats.abilityMods},actor)):key==="hp"?(preserved?raw.attributes?.hp?.max:foundation.final.hp):baseFoundation.body.speed;
+    const delta=base==null?0:customTraitDelta(preserved&&key==="ac"?[...selected,...customTraits,{name:"Selected library boosts",modifiers:boostModifiers}]:traits,key==="speed"?"movement.walk":key,base);
+    let badge=wrap.parentElement.querySelector("[data-modifier-total]");
+    if(!badge){badge=node("small","mf-modifier-total");badge.dataset.modifierTotal="";wrap.after(badge);}
+    badge.textContent=delta?"Effective "+(base+delta)+(key==="speed"?" ft":""):preserved?"Preserved":formula?"Hit dice average":"";
+    badge.hidden=!delta&&!preserved&&!formula;
+    if(preserved&&base!=null)input.placeholder=String(base);
+    if(key==="hp"||key==="speed"){
+      let display=wrap.querySelector("[data-effective-main]");
+      if(!display){display=node("span","mf-native-ac-value");display.dataset.effectiveMain="";wrap.insertBefore(display,input);}
+      display.hidden=!formula&&!preserved;input.hidden=formula||preserved;
+      display.textContent=base??"—";
+      for(const b of wrap.querySelectorAll("button"))b.disabled=formula||preserved;
+    }
+    if(formula){
+      const valid=averageHpFormula(foundation.config.hpFormula,foundation.abilityMods.con,foundation.proficiency);
+      input.placeholder=valid===null?"—":String(valid);
+      wrap.querySelector("[data-effective-main]").textContent=valid===null?"—":String(valid);
+      if(valid===null){badge.textContent="Invalid / unsupported formula";badge.hidden=false;}
+    }
+    if(key==="speed"&&delta)input.title+=" · Effective "+(base+delta)+" ft";
   }
 }
