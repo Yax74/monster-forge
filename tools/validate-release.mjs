@@ -24,7 +24,7 @@ for (const [field, value] of Object.entries(expected)) {
   if (manifest[field] !== value) failures.push(`module.json ${field} must be ${value}.`);
 }
 
-if (Number(manifest.compatibility?.minimum) > 13) failures.push("Foundry minimum compatibility must include V13.");
+if (Number(manifest.compatibility?.minimum) !== 14 || Number(manifest.compatibility?.verified) !== 14) failures.push("Monster Forge 2.x targets Foundry V14.");
 const dnd5e = manifest.relationships?.systems?.find((system) => system.id === "dnd5e");
 if (!dnd5e) failures.push("module.json must declare its D&D5e system relationship.");
 for (const moduleId of ["midi-qol", "dae"]) {

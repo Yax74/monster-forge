@@ -1,3 +1,4 @@
+import { buildCustomTraitItem, buildNpcFieldsUpdate, normalizeCustomTraits } from "./statblock.js";
 import { ABILITIES, DEFAULTS, MODULE_ID, MODULE_VERSION } from "./constants.js";
 import { buildMultiattackItem, buildOtherActionItem, buildTertiaryItem, buildWeaponItem } from "./item-builder.js";
 import { crToNumber } from "./engine.js";
@@ -130,7 +131,7 @@ function generatedItemsForSections(actor, sections) {
   return getGeneratedItems(actor).filter((item) => {
     const legacy = Boolean(item.getFlag?.("world", "monsterForge"));
     const kind = item.getFlag?.(MODULE_ID, "kind");
-    if (kind === "boost") return active.boosts;
+    if (kind === "boost" || kind === "custom-trait") return active.boosts;
     if (kind === "content") return active.content;
     if (kind === "other-action") return active.otherActions;
     if (legacy || !kind || ["attack", "tertiary", "multiattack"].includes(kind)) return active.attacks;
@@ -167,7 +168,7 @@ export function getActorCombatProfile(actor) {
 }
 
 /** Build a version-aware D&D5e actor update without mutating the actor. */
-export function buildFoundationActorUpdate(actor, foundation, sections = DEFAULTS.sections) {
+export function buildFoundationActorUpdate(actor, foundation, sections = DEFAULTS.sections, npcFields = null) {
   if (!foundation || foundation.config.mode !== "apply") return {};
   const active = activeSections(sections);
   const update = {};
@@ -208,6 +209,7 @@ export function buildFoundationActorUpdate(actor, foundation, sections = DEFAULT
     if (foundation.body.darkvision !== null) update[darkvisionPath(actor)] = foundation.body.darkvision;
   }
 
+  Object.assign(update, buildNpcFieldsUpdate(actor, npcFields));
   return update;
 }
 
@@ -345,12 +347,14 @@ export async function applyPlan(actor, plan, options = {}) {
     ? actor.getFlag("world", "monsterForgeData") ?? null
     : null;
   const previousForgeConfig = actor.getFlag(MODULE_ID, "forgeConfig") ?? null;
-  const foundationUpdate = buildFoundationActorUpdate(actor, plan.foundation, sections);
+  const foundationUpdate = buildFoundationActorUpdate(actor, plan.foundation, sections, plan.config.npcFields);
   const includedBoosts = sections.boosts ? plan.boosts?.selected ?? [] : [];
   const includedContent = sections.content ? plan.contentItems ?? [] : [];
+  const customTraits = sections.boosts ? normalizeCustomTraits(plan.config.customTraits) : [];
   const hasChanges = sections.attacks
     || (sections.otherActions && Object.values(plan.config.otherActions ?? {}).some((action) => action.enabled))
     || includedBoosts.length > 0
+    || customTraits.length > 0
     || includedContent.length > 0
     || priorItems.length > 0
     || Object.keys(foundationUpdate).length > 0
@@ -401,7 +405,9 @@ export async function applyPlan(actor, plan, options = {}) {
         if (item) featureData.push(item);
       }
     }
-    featureData.push(...includedBoosts.map((entry) => prepareBoostItemData(entry, { ...buildOptions, plan })));
+    const acOverride = Object.hasOwn(foundationUpdate, "system.attributes.ac.override") || Number.isFinite(actor._source?.system?.attributes?.ac?.override);
+    featureData.push(...includedBoosts.map((entry) => prepareBoostItemData(entry, { ...buildOptions, plan, acOverride })));
+    featureData.push(...customTraits.map(trait=>buildCustomTraitItem(trait,{...buildOptions,acOverride})).filter(Boolean));
     featureData.push(...clone(includedContent));
 
     const features = featureData.length

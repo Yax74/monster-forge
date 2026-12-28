@@ -384,10 +384,10 @@ function buildActivity(entry, idFactory) {
   return { id, data: common };
 }
 
-function buildEffect(entry, idFactory) {
+function buildEffect(entry, idFactory, acOverride = false) {
   if (!entry.effect?.length) return null;
   const modern = entry.effect.map((change) => ({
-    _id: idFactory(), key: change.key, value: String(change.value), priority: change.priority ?? 20,
+    _id: idFactory(), key: acOverride && change.key === "system.attributes.ac.bonus" ? "system.attributes.ac.override" : change.key === "system.attributes.movement.walk" ? "system.attributes.movement.speeds.walk" : change.key, value: String(change.value), priority: change.priority ?? 20,
     type: change.key.startsWith("flags.midi-qol.") ? "custom" : (change.mode ?? "add"), phase: "initial", conditions: "{}", replacement: ""
   }));
   const legacy = entry.effect.map((change) => ({ key: change.key, value: String(change.value), mode: change.key.startsWith("flags.midi-qol.") ? 0 : change.mode === "upgrade" ? 4 : 2, priority: change.priority ?? 20 }));
@@ -409,11 +409,11 @@ function itemUses(entry) {
   return { max: String(entry.uses.max), spent: 0, recovery: [recovery] };
 }
 
-export function prepareBoostItemData(entry, { setId, idFactory = () => crypto.randomUUID().replaceAll("-", "").slice(0, 16), plan = null } = {}) {
+export function prepareBoostItemData(entry, { setId, idFactory = () => crypto.randomUUID().replaceAll("-", "").slice(0, 16), plan = null, acOverride = false } = {}) {
   if (!entry?.id || !entryById.has(entry.id)) throw new Error("The selected compendium boost is unavailable in the linked library.");
   const name = String(entry.displayName || entry.customName || entry.name).trim().slice(0, 80) || entry.name;
   const activity = buildActivity(entry, idFactory);
-  const effect = buildEffect(entry, idFactory);
+  const effect = buildEffect(entry, idFactory, acOverride);
   return {
     name, type: "feat", img: entry.img ?? "icons/svg/aura.svg",
     flags: {

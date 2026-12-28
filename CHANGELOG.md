@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.0 — V14 statblock first pass
+
+- Unified identity, creature profile and foundation in editable Statblock; retained Features, Combat, Review and GM Setup.
+- Added reusable increment, decrement, automatic reset controls and manual attack damage dice overrides.
+- Added base saves, skills, movement, senses, damage/condition traits, languages, initiative bonus and legendary resistance fields.
+- Added generic native passive modifier traits, stored as generated feat Items and handled by section-scoped replacement and undo.
+- Added Item drag/drop, compact expected-DPR preview, and base-stat reconciliation on reopening.
+- V14/D&D5e 6.x only; no new feature templates, advanced event automation or spellcasting builder.
+
+
 ## 1.16.1
 
 - Clarified the public cooldown notes as encounter estimates without exposing the internal planning horizon.

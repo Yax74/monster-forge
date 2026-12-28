@@ -1,3 +1,5 @@
+import { readNpcFields, npcFieldsContext, parseNpcFields, normalizeCustomTraits } from "./statblock.js";
+import { installStatblockControls, updateStatblockView } from "./statblock-ui.js";
 import {
   ABILITIES,
   ACTOR_SIZES,
@@ -161,7 +163,15 @@ async function buildContext(actor, config, isNewNpc = false) {
   const profiles = Array.isArray(game.settings.get(MODULE_ID, "profiles"))
     ? game.settings.get(MODULE_ID, "profiles")
     : [];
+  const knownContent = new Set(contentGroups.flatMap(group => group.entries.map(item => item.uuid)));
+  const importedContent = await Promise.all((config.selectedContent ?? []).filter(uuid => !knownContent.has(uuid)).map(async uuid => {
+    try { const item = await fromUuid(uuid); return {uuid, name: item?.name ?? uuid}; }
+    catch { return {uuid, name: uuid}; }
+  }));
   return {
+    npcFields: npcFieldsContext(readNpcFields(actor)),
+    customTraitsJson: JSON.stringify(normalizeCustomTraits(config.customTraits)),
+    importedContent,
     isNewNpc,
     isGM: Boolean(game.user?.isGM),
     contentGroups,
@@ -350,6 +360,7 @@ function optionalNumberField(formData, name) {
 function parseAttack(formData, prefix) {
   return {
     count: numberField(formData, `${prefix}.count`, 1),
+    diceOverride: optionalNumberField(formData, `${prefix}.diceOverride`),
     weaponKey: field(formData, `${prefix}.weaponKey`, "custom"),
     name: field(formData, `${prefix}.name`, "").trim(),
     abilityOverride: field(formData, `${prefix}.abilityOverride`, "auto"),
@@ -379,7 +390,9 @@ export function parseForgeForm(form) {
       img: field(data, "newNpc.img", ""),
       addSpeciesTraits: data.has("newNpc.addSpeciesTraits")
     },
-    selectedContent: data.getAll("content.items"),
+    selectedContent: [...new Set(data.getAll("content.items"))],
+    customTraits: normalizeCustomTraits(field(data, "customTraits", "[]")),
+    npcFields: parseNpcFields(data),
     cr: field(data, "cr", "0"),
     sections: {
       build: data.has("sections.build"),
@@ -455,6 +468,7 @@ export function parseForgeForm(form) {
         name: field(data, `otherActions.${key}.name`, ""),
         share: numberField(data, `otherActions.${key}.share`, 0),
         dice: numberField(data, `otherActions.${key}.dice`, 1),
+        diceOverride: optionalNumberField(data, `otherActions.${key}.diceOverride`),
         die: numberField(data, `otherActions.${key}.die`, 6),
         damageType: field(data, `otherActions.${key}.damageType`, "fire"),
         area: field(data, `otherActions.${key}.area`, "none"),
@@ -481,8 +495,7 @@ export function parseForgeForm(form) {
 }
 
 function setText(root, selector, value) {
-  const element = root.querySelector(selector);
-  if (element) element.textContent = String(value);
+  for (const element of root.querySelectorAll(selector)) element.textContent = String(value);
 }
 
 function toggle(root, selector, visible) {
@@ -585,6 +598,8 @@ function buildForgePlan(config, actor) {
     foundation: foundation.config
   }, effectiveProfile, foundation.final);
   plan.config.selectedContent = [...(config.selectedContent ?? [])];
+  plan.config.npcFields = config.npcFields;
+  plan.config.customTraits = normalizeCustomTraits(config.customTraits);
   // Keep the blank/automatic state in client defaults and profiles; the per-actor estimate is exposed separately on the plan.
   plan.config.existingDpr = enteredExistingDpr;
   plan.foundation = foundation;
@@ -716,12 +731,19 @@ function updatePreview(root, actor) {
   setText(root, "[data-preview='secondary']", plan.secondary
     ? `${plan.secondary.weapon.name}: ${plan.secondary.formula} ≈ ${plan.secondary.averagePerHit}/hit × ${plan.secondary.count}`
     : "Disabled");
+  for (const [key, attack] of [["primary",plan.primary],["secondary",plan.secondary]]) {
+    const input=form.elements.namedItem(key+".diceOverride");
+    if (input && attack) {input.dataset.recommended=attack.recommendedDice;input.placeholder=String(attack.recommendedDice);}
+  }
   setText(root, "[data-preview='routine']", plan.alternative
     ? "Alternative profiles (or): only one profile's round DPR is counted"
     : plan.secondary ? "Combined profiles (and): both profiles count toward round DPR" : "Single attack profile");
   for (const [key, action] of Object.entries(plan.otherActions ?? {})) {
     setText(root, `[data-other-preview='${key}']`, `${action.targetDpr} DPR allocated · ${action.averagePerRound} DPR from current dice`);
     setText(root, `[data-action-dice='${key}']`, `${action.dice}d${action.die}`);
+    const diceField = form.elements.namedItem(`otherActions.${key}.diceOverride`);
+    if (diceField) {diceField.dataset.recommended=action.recommendedDice; diceField.placeholder=String(action.recommendedDice);}
+
   }
   for (const details of root.querySelectorAll("[data-other-action]")) {
     const key = details.dataset.otherAction;
@@ -821,6 +843,8 @@ function updatePreview(root, actor) {
     if (config.sections.boosts && foundation.config.role === "caster" && !plan.boosts.selected.some((entry) => entry.kind === "caster")) {
       previewWarnings.push("Caster role has no caster-progression boost selected. This is valid, but spellcasting level and spells must then be managed separately.");
     }
+    if(config.sections.boosts && config.customTraits?.length && config.accuracyMode === "cr") previewWarnings.push("Flat attack accuracy ignores native attack-bonus modifiers. Use actor-derived accuracy when adding to-hit traits.");
+    if(config.sections.boosts && config.customTraits?.length) previewWarnings.push("Custom passive effects preview assumes selected modifiers apply; conditional or externally supplied effects are not simulated. Full effect resolution is performed by D&D5e when the NPC is created.");
     if (config.sections.boosts && plan.boosts.selected.length) {
       previewWarnings.push("Selected boosts are layered after the FoF foundation. Review shows their stat and action-economy impact separately from the FoF benchmark.");
     }
@@ -849,6 +873,7 @@ function updatePreview(root, actor) {
     }
   }
 
+  updateStatblockView(root, form, config, foundation, plan, name => activateTab(root,name), actor);
   return plan;
 }
 
@@ -922,7 +947,11 @@ function applyProfileToForm(form, config) {
     let path = element.name;
     if (path.startsWith("boosts.selection.")) path = path.replace("boosts.selection.", "boosts.selections.");
     if (path.startsWith("boosts.name.")) path = path.replace("boosts.name.", "boosts.names.");
-    const value = path === "content.items" ? flat.selectedContent : flat[path];
+    const value = path === "content.items" ? flat.selectedContent : path === "sections.traits" ? flat["sections.boosts"] : flat[path];
+    if(element.name === "npcFields.present"){element.checked = config.npcFields !== null; continue;}
+    if(element.name.startsWith("npcFields.") && !config.npcFields) continue;
+    if (element.name === "customTraits") { element.value = JSON.stringify(config.customTraits ?? []); continue; }
+    if (element.multiple && Array.isArray(value)) { for (const option of element.options) option.selected = value.includes(option.value); continue; }
     if (element.type === "checkbox") {
       if (element.name.startsWith("boosts.selection.")) element.checked = String(value ?? "") === element.value;
       else element.checked = Array.isArray(value) ? value.includes(element.value) : Boolean(value);
@@ -930,6 +959,8 @@ function applyProfileToForm(form, config) {
       element.value = value ?? "";
     }
   }
+  form.dataset.loadedProfile = JSON.stringify(config);
+  form.dispatchEvent(new Event("mf-profile-loaded"));
 }
 
 function updateAutoTraitSummary(root, form) {
@@ -962,6 +993,7 @@ function attachListeners(_event, dialog, actor) {
     updateAutoTraitSummary(root, form);
     updatePreview(root, actor);
   };
+  installStatblockControls(root, form, {preview, activate: name => activateTab(root,name), readConfig: () => parseForgeForm(form)});
 
   for (const button of root.querySelectorAll("[data-apply-section]")) {
     button.addEventListener("click", async (event) => {
@@ -1028,25 +1060,6 @@ function attachListeners(_event, dialog, actor) {
     profileSelect.value = "";
   });
 
-  const quickToggle = root.querySelector("[data-quick-mode]");
-  const setQuickMode = (enabled) => {
-    root.querySelector(".monster-forge")?.classList.toggle("is-quick-mode", enabled);
-    const controls = root.querySelector("[data-quick-section-controls]");
-    if (controls) controls.hidden = !enabled;
-    for (const name of ["foundation", "traits"]) {
-      const tab = root.querySelector(`[data-tab-target='${name}']`);
-      if (tab?.parentElement?.classList.contains("mf-tab-entry")) tab.parentElement.hidden = enabled;
-    }
-    if (quickToggle) quickToggle.checked = enabled;
-    if (enabled && ["foundation", "traits"].includes(root.querySelector("[data-tab-target].is-active")?.dataset.tabTarget)) {
-      activateTab(root, "build");
-    }
-  };
-  setQuickMode(Boolean(game.settings.get(MODULE_ID, "quickMode")));
-  quickToggle?.addEventListener("change", async () => {
-    setQuickMode(quickToggle.checked);
-    await game.settings.set(MODULE_ID, "quickMode", quickToggle.checked);
-  });
   root.querySelector("[data-content-search]")?.addEventListener("input", preview);
   root.querySelector("[data-content-selected-only]")?.addEventListener("change", preview);
   root.querySelector("[data-action='save-gm-setup']")?.addEventListener("click", async () => {
@@ -1154,7 +1167,7 @@ function attachListeners(_event, dialog, actor) {
       role: form.elements.namedItem("foundation.role")?.value,
       tier: form.elements.namedItem("foundation.tier")?.value
     });
-    for (const input of root.querySelectorAll("[data-boost-item]")) input.checked = recommended.has(input.value);
+    for (const input of root.querySelectorAll("[data-boost-item]")) input.checked = recommended.includes(input.value);
     preview();
   });
 
@@ -1230,7 +1243,7 @@ function attachListeners(_event, dialog, actor) {
     }
   });
 
-  const initialTab = root.querySelector("[data-tab-target].is-active")?.dataset.tabTarget ?? "build";
+  const initialTab = root.querySelector("[data-tab-target].is-active")?.dataset.tabTarget ?? "statblock";
   activateTab(root, initialTab);
   preview();
 }
@@ -1255,9 +1268,29 @@ async function applyForgeSelection(form, actor, onlySection = null) {
   return applyPlan(actor, plan, { sections: applySections });
 }
 
+/** Preserve explicit edits made on an NPC sheet since it was last forged. */
+export function reconcileLiveFoundation(actor, config) {
+  const source = actor._source?.system ?? actor.system ?? {};
+  const previous = actor.getFlag?.(MODULE_ID,"foundation");
+  const overrides = config.foundation.overrides;
+  const record = (key,value,prior) => {
+    if (value !== null && value !== "" && value !== undefined && Number.isFinite(Number(value)) && (prior == null || Number(value) !== Number(prior))) overrides[key] = Number(value);
+  };
+  record("hp",source.attributes?.hp?.max,previous?.final?.hp);
+  record("ac",source.attributes?.ac?.override ?? (previous ? null : actor.system?.attributes?.ac?.value),previous?.final?.ac);
+  record("speed",source.attributes?.movement?.speeds?.walk,previous?.body?.speed);
+  record("darkvision",source.attributes?.senses?.ranges?.darkvision,previous?.body?.darkvision);
+  if (source.traits?.size && source.traits.size !== previous?.body?.size) overrides.size=source.traits.size;
+  for(const key of ABILITIES){
+    const value=source.abilities?.[key]?.value;
+    if(Number.isFinite(Number(value)) && Number(value)!==Number(previous?.abilities?.[key])) overrides.abilities[key]=Number(value);
+  }
+  config.foundation = normalizeFoundationConfig(config);
+}
+
 export async function openForge(targetActor = null) {
   try {
-    if (game.system.id !== "dnd5e") throw new Error("Monster Forge requires the D&D5e game system.");
+    if (game.system.id !== "dnd5e" || !/^6[.]/.test(game.system.version) || (game.release?.generation && game.release.generation !== 14)) throw new Error("Monster Forge 2 requires Foundry V14 and D&D5e 6.x.");
     let actor = targetActor;
     if (!actor) {
       const controlled = canvas?.tokens?.controlled?.map((token) => token.actor).filter(Boolean) ?? [];
@@ -1290,6 +1323,12 @@ export async function openForge(targetActor = null) {
         : saved;
     let config = mergeDefaults(remembered, actorCr(actor));
     config.foundation = normalizeFoundationConfig(config);
+    if (!actorForgeConfig && !actorFoundation) {
+      config.foundation.overrides=structuredClone(DEFAULTS.foundation.overrides);
+      config.customTraits=[];
+      config.selectedContent=[];
+    }
+    reconcileLiveFoundation(actor, config);
     // Existing generated boosts are a migration aid for actors forged before
     // Monster Forge remembered client selections. Once the setting contains
     // an explicit selection map (including an empty one), the user's saved
@@ -1306,7 +1345,7 @@ export async function openForge(targetActor = null) {
       id: `${MODULE_ID}-dialog`,
       classes: ["monster-forge-app"],
       window: { title: `${MODULE_TITLE}: ${actor.name}`, icon: "fa-solid fa-hammer" },
-      position: { width: 920, height: "auto" },
+      position: { width: 1040, height: "auto" },
       content,
       rejectClose: false,
       render: (event, dialog) => attachListeners(event, dialog, actor),
@@ -1389,6 +1428,8 @@ function clientDefaultsFrom(config) {
   const defaults = structuredClone(config);
   // Content picks belong to the current NPC, not to every later forge session.
   delete defaults.selectedContent;
+  delete defaults.customTraits;
+  delete defaults.npcFields;
   // Optional attack renames belong to the current forge session or an
   // explicitly saved profile, not the global client defaults.
   if (defaults.primary) defaults.primary.name = "";
@@ -1399,13 +1440,23 @@ function clientDefaultsFrom(config) {
 /** Open the builder without requiring a selected or pre-existing NPC. */
 export async function createNpcFromScratch() {
   try {
-    if (game.system.id !== "dnd5e") throw new Error("Monster Forge requires the D&D5e game system.");
+    if (game.system.id !== "dnd5e" || !/^6[.]/.test(game.system.version) || (game.release?.generation && game.release.generation !== 14)) throw new Error("Monster Forge 2 requires Foundry V14 and D&D5e 6.x.");
     await refreshCompendiumLibrary();
     const saved = await getSavedDefaults();
     let config = mergeDefaults(saved, "0");
     config.foundation = normalizeFoundationConfig(config);
     config.foundation.species = "human";
-    config.sections.content = true;
+    config.foundation.overrides = structuredClone(DEFAULTS.foundation.overrides);
+    config.foundation.manage = structuredClone(DEFAULTS.foundation.manage);
+    config.foundation.hpPolicy = "full";
+    config.sections = {...DEFAULTS.sections};
+    config.customTraits = [];
+    config.selectedContent = [];
+    config.primary.diceOverride = "";
+    config.secondary.diceOverride = "";
+    for (const action of Object.values(config.otherActions ?? {})) action.diceOverride = "";
+    config.accuracyMode = "actor";
+    config.saveDcMode = "actor";
     config = applyRecommendedAttacks(config, config.cr);
     const draft = emptyNpcDraft();
     const context = await buildContext(draft, config, true);
@@ -1419,8 +1470,9 @@ export async function createNpcFromScratch() {
 
     return foundry.applications.api.DialogV2.wait({
       id: `${MODULE_ID}-create-dialog`,
+      classes: ["monster-forge-app"],
       window: { title: `${MODULE_TITLE}: New NPC`, icon: "fa-solid fa-hammer" },
-      position: { width: 920, height: "auto" },
+      position: { width: 1040, height: "auto" },
       content,
       rejectClose: false,
       render: (_event, dialog) => attachListeners(_event, dialog, draft),
@@ -1447,8 +1499,8 @@ export async function createNpcFromScratch() {
                   details: { cr: 0, type: { value: creatureType, subtype: parsed.newNpc.species } },
                   traits: { size: speciesProfile?.size ?? "med" },
                   attributes: {
-                    movement: { walk: speciesProfile?.speed ?? 30 },
-                    senses: { darkvision: speciesProfile?.darkvision ?? 0 }
+                    movement: { speeds: { walk: String(speciesProfile?.speed ?? 30) } },
+                    senses: { ranges: { darkvision: speciesProfile?.darkvision ?? 0 } }
                   }
                 }
               };
@@ -1461,6 +1513,7 @@ export async function createNpcFromScratch() {
                 : [];
               const seen = new Set(manualItems.map((item) => item.flags?.[MODULE_ID]?.sourceUuid));
               plan.contentItems = [...manualItems, ...speciesItems.filter((item) => !seen.has(item.flags?.[MODULE_ID]?.sourceUuid))];
+              plan.config.selectedContent = [...new Set(plan.contentItems.map(item=>item.flags?.[MODULE_ID]?.sourceUuid).filter(Boolean))];
               await applyPlan(created, plan);
               await created.setFlag(MODULE_ID, "identity", {
                 creatureType,
@@ -1581,7 +1634,7 @@ async function resolveSelectedContent(uuids = []) {
   const result = [];
   for (const uuid of uuids) {
     const item = await fromUuid(uuid);
-    if (!item || item.documentName !== "Item") continue;
+    if (!item || item.documentName !== "Item") throw new Error("Selected feature is unavailable: "+uuid+". Remove it or restore the source Item before applying.");
     const data = item.toObject();
     delete data._id;
     data.flags ??= {};

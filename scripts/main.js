@@ -94,13 +94,6 @@ Hooks.once("init", () => {
     default: false
   });
 
-  game.settings.register(MODULE_ID, "foundationDefaultsV20", {
-    scope: "client",
-    config: false,
-    type: Boolean,
-    default: false
-  });
-
   game.keybindings.register(MODULE_ID, "open", {
     name: "Open Monster Forge",
     hint: "Open Monster Forge for the selected NPC, or create a creature if none is selected.",
@@ -131,8 +124,8 @@ Hooks.once("ready", async () => {
     refreshLibrary: refreshCompendiumLibrary
   });
 
-  if (game.system.version && !/^5\.|^6\./.test(game.system.version)) {
-    ui.notifications.warn(`Monster Forge was built for D&D5e 5.x–6.x; detected ${game.system.version}.`);
+  if (game.system.version && !/^6\./.test(game.system.version)) {
+    ui.notifications.warn(`Monster Forge was built for D&D5e 6.x; detected ${game.system.version}.`);
   }
 });
 

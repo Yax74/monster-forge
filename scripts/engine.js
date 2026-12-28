@@ -229,6 +229,7 @@ function normalizeAttack(attack, fallback) {
   return {
     ...merged,
     count: Math.round(clamp(merged.count, 1, 20, fallback.count)),
+    diceOverride: merged.diceOverride == null || merged.diceOverride === "" ? "" : Math.round(clamp(merged.diceOverride, 1, 100, 1)),
     weaponKey,
     name: String(merged.name ?? "").slice(0, 80),
     abilityOverride: ["auto", ...ABILITIES].includes(merged.abilityOverride) ? merged.abilityOverride : "auto",
@@ -309,6 +310,7 @@ export function normalizeConfig(config = {}) {
         name: String(source.name ?? defaults.name).trim().slice(0, 80) || defaults.name,
         share: clamp(source.share, 0, 95, defaults.share),
         dice: Math.round(clamp(source.dice, 1, 100, defaults.dice)),
+        diceOverride: source.diceOverride == null || source.diceOverride === "" ? "" : Math.round(clamp(source.diceOverride, 1, 100, 1)),
         die: DIE_SIZES.includes(Number(source.die)) ? Number(source.die) : defaults.die,
         damageType: DAMAGE_TYPES.includes(source.damageType) ? source.damageType : defaults.damageType,
         usesPerRound: clamp(source.usesPerRound, 0.1, 20, defaults.usesPerRound),
@@ -349,13 +351,19 @@ function planAttack(attack, allocatedDpr, actorProfile) {
   const abilityMod = Number(actorProfile.abilityMods[weapon.ability]) || 0;
   const targetPerHit = allocatedDpr / attack.count;
   const diceTarget = Math.max(0, targetPerHit - abilityMod);
-  const dice = optimizeDice({
+  let dice = optimizeDice({
     targetAverage: diceTarget,
     baseDie: weapon.die,
     preferredBaseDice: weapon.baseDice,
     extraDie: attack.extraDie,
     useExtra: attack.extraType && attack.extraType !== "none"
   });
+  const recommendedDice = dice.baseDice;
+  if (attack.diceOverride !== "") {
+    const baseDice = attack.diceOverride;
+    const average = baseDice * dieAverage(weapon.die) + dice.extraDice * dieAverage(attack.extraDie);
+    dice = {...dice, baseDice, average, error: Math.abs(average-diceTarget)};
+  }
   const averagePerHit = Math.max(0, dice.average + abilityMod);
 
   return {
@@ -364,6 +372,7 @@ function planAttack(attack, allocatedDpr, actorProfile) {
     abilityMod,
     attackBonus: abilityMod + actorProfile.proficiency,
     riderSaveDc: attack.rider !== "none" ? actorSaveDc(actorProfile, weapon.ability) : null,
+    recommendedDice,
     targetPerHit: roundHalf(targetPerHit),
     averagePerHit: roundHalf(averagePerHit),
     averagePerRound: roundHalf(averagePerHit * attack.count),
@@ -420,9 +429,10 @@ export function buildDamagePlan(inputConfig = {}, actorData = {}, foundationBenc
     const attackModifier = action.resolution === "attack" ? actorProfile.abilityMods[action.attackAbility] || 0 : 0;
     const perDiePerRound = dieAverage(action.die) * expectedUsesPerRound * targetCount * saveMultiplier;
     const fixedDamagePerRound = attackModifier * expectedUsesPerRound;
-    const dice = Math.max(1, Math.round((targetDpr - fixedDamagePerRound) / Math.max(0.1, perDiePerRound)));
+    const recommendedDice = Math.max(1, Math.round((targetDpr - fixedDamagePerRound) / Math.max(0.1, perDiePerRound)));
+    const dice = action.diceOverride === "" ? recommendedDice : action.diceOverride;
     const averagePerRound = roundHalf(Math.max(0, (dice * dieAverage(action.die) * saveMultiplier * targetCount + attackModifier) * expectedUsesPerRound));
-    return [key, { ...action, dice, share, targetDpr, expectedUsesPerRound, averagePerRound, variance: roundHalf(averagePerRound - targetDpr) }];
+    return [key, { ...action, dice, recommendedDice, share, targetDpr, expectedUsesPerRound, averagePerRound, variance: roundHalf(averagePerRound - targetDpr) }];
   }));
   const otherActionBudget = Object.values(otherActions).reduce((sum, action) => sum + action.targetDpr, 0);
   const weaponBudget = Math.max(0, target - tertiaryAverage - otherActionBudget);
