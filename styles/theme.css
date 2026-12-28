@@ -324,3 +324,165 @@ body.theme-light .monster-forge-app,
 .monster-forge .mf-tab-toggle input:checked + span::before { transform: translateX(17px); }
 .monster-forge .mf-tab-toggle input:checked + span::after { content: "ON"; left: 3px; }
 .monster-forge .mf-tab-toggle input:focus-visible + span { outline: 2px solid var(--mf-ui-accent); outline-offset: 2px; }
+
+/* Statblock cards: numbers get the entire card width; the controls are a separate
+   compact row, unaffected by the full-size application button defaults. */
+.monster-forge .mf-stat-vitals,
+.monster-forge .mf-ability-grid {
+  display: grid;
+  gap: .45rem;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.monster-forge .mf-ability-grid {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  margin: 0 0 .75rem;
+}
+.monster-forge [data-section-body="foundation"] { container-type: inline-size; }
+.monster-forge .mf-ability-editor { border: 0; padding-top: 0; margin-top: 0; }
+.monster-forge .mf-stat-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: .12rem;
+  min-width: 0;
+  padding: .55rem .35rem .4rem;
+  border: 1px solid var(--mf-ui-border-subtle);
+  border-radius: 7px;
+  background: var(--mf-ui-panel-alt);
+  text-align: center;
+}
+.monster-forge .mf-stat-card > label {
+  display: block;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  font-size: .78rem;
+  font-weight: 500;
+  color: var(--mf-ui-muted);
+  line-height: 1.3;
+  text-align: center;
+}
+.monster-forge .mf-stat-card.is-overridden { border-color: var(--mf-ui-accent); }
+.monster-forge .mf-stat-card .mf-card-stepper { display: block; width: 100%; }
+.monster-forge-app .monster-forge .mf-stat-card .mf-card-stepper input:is([type="number"],[type="text"]) {
+  display: block;
+  width: 100%;
+  height: 2rem;
+  min-height: 2rem;
+  margin: 0;
+  padding: 0 .1rem;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  font-size: 1.55rem;
+  font-weight: 700;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.monster-forge-app .monster-forge .mf-stat-card .mf-card-stepper input:is([type="number"],[type="text"])::placeholder {
+  color: var(--mf-ui-text) !important;
+  opacity: 1;
+}
+.monster-forge-app .monster-forge .mf-stat-card .mf-card-stepper input:is([type="number"],[type="text"]):focus {
+  border-color: var(--mf-ui-focus) !important;
+  background: var(--mf-ui-field) !important;
+}
+.monster-forge .mf-card-modifier, .monster-forge .mf-stat-card > small {
+  color: var(--mf-ui-muted);
+  font-size: .8rem;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+.monster-forge .mf-card-controls {
+  display: flex;
+  justify-content: center;
+  gap: .12rem;
+  margin-top: .12rem;
+}
+.monster-forge-app .monster-forge button.mf-icon-button:not(.mf-tab) {
+  min-width: 1.35rem;
+  min-height: 1.5rem;
+  height: 1.5rem;
+  padding: 0 .2rem;
+  font-size: .72rem;
+  line-height: 1;
+}
+.monster-forge-app .monster-forge .mf-stat-card button.mf-icon-button:not(.mf-tab) {
+  width: 1.4rem;
+  border-color: transparent !important;
+  color: var(--mf-ui-muted) !important;
+  background: transparent !important;
+}
+.monster-forge-app .monster-forge .mf-stat-card button.mf-icon-button:not(.mf-tab):hover:not(:disabled),
+.monster-forge-app .monster-forge .mf-stat-card button.mf-icon-button:not(.mf-tab):focus-visible {
+  border-color: var(--mf-ui-accent) !important;
+  color: var(--mf-ui-text) !important;
+  background: var(--mf-ui-hover) !important;
+}
+.monster-forge .mf-stat-detail { border: 0; margin: 0; padding: .32rem 0; }
+.monster-forge .mf-stat-detail > summary { display: block; list-style: none; padding: 0; }
+.monster-forge .mf-stat-detail > summary::-webkit-details-marker { display: none; }
+.monster-forge .mf-stat-detail-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  color: var(--mf-ui-text);
+  font-size: .9rem;
+  font-weight: 600;
+}
+.monster-forge .mf-detail-toggle { font-size: .75rem; color: var(--mf-ui-muted); }
+.monster-forge .mf-stat-detail[open] .mf-detail-toggle::before { content: "\\f068"; }
+.monster-forge .mf-stat-summary {
+  display: block;
+  margin-top: .2rem;
+  color: var(--mf-ui-muted);
+  font-size: .82rem;
+  font-weight: 400;
+  line-height: 1.4;
+}
+.monster-forge .mf-sheet-save label { justify-content: flex-start; }
+.monster-forge .mf-sheet-save .mf-icon-button { margin-inline-start: auto; }
+@container (max-width: 640px) {
+  .monster-forge .mf-ability-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .monster-forge .mf-stat-vitals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .monster-forge .mf-sheet-saves { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container (max-width: 330px) {
+  .monster-forge .mf-ability-grid, .monster-forge .mf-sheet-saves { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Vital stats have room to put the increment buttons beside the value. */
+.monster-forge .mf-stat-vitals { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.monster-forge .mf-vital-card .mf-card-stepper { display: flex; justify-content: center; gap: .15rem; }
+.monster-forge-app .monster-forge .mf-vital-card .mf-card-stepper input:is([type="number"],[type="text"]) { flex: 0 1 4ch; width: 4ch; min-width: 2ch; }
+.monster-forge-app .monster-forge .mf-vital-card .mf-card-stepper input[name="foundation.overrides.hp"] { flex-basis: 5ch; width: 5ch; }
+.monster-forge .mf-speed-unit { font-size: .95rem; font-weight: 600; }
+.monster-forge-app .monster-forge .mf-stat-card button.mf-recommended-button:not(.mf-tab) { width: auto; font-size: .78rem; gap: .25rem; }
+.monster-forge .mf-vital-card .mf-attribute-gear { margin-top: .05rem; }
+.monster-forge-app .mf-attribute-popover {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: .8rem;
+  width: min(280px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  border: 1px solid var(--mf-ui-border);
+  border-radius: 8px;
+  background: var(--mf-ui-panel);
+  color: var(--mf-ui-text);
+  box-shadow: 0 6px 24px #0006;
+}
+.monster-forge-app .mf-attribute-popover:popover-open { display: grid; gap: .55rem; }
+.monster-forge-app .mf-attribute-popover-heading { display: flex; justify-content: space-between; align-items: center; gap: .4rem; }
+.monster-forge-app .mf-attribute-popover .mf-attribute-status { margin: 0; color: var(--mf-ui-muted); font-size: .8rem; }
+.monster-forge-app .mf-attribute-popover .mf-attribute-option { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; font-size: .85rem; }
+.monster-forge-app .mf-attribute-popover select { flex: 1 1 100%; background: var(--mf-ui-field); color: var(--mf-ui-text); }
+.monster-forge-app .mf-attribute-popover button { display: inline-flex; gap: .4rem; align-items: center; justify-content: center; padding: .35rem .5rem; min-height: 28px; border: 1px solid var(--mf-ui-border-subtle); border-radius: 4px; background: var(--mf-ui-panel-raised); color: var(--mf-ui-text); }
+@container (max-width: 420px) {
+  .monster-forge .mf-stat-vitals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

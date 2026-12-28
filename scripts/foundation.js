@@ -216,14 +216,15 @@ export function buildFoundationPlan(inputConfig = {}, actorProfile = {}) {
     ABILITIES.map((ability) => [ability, abilityModifier(abilityScores[ability])])
   );
   const baseSpeed = species.speed ?? (Number.isFinite(Number(actorProfile.speed)) ? Number(actorProfile.speed) : null);
+  const recommendedBody = {
+    size: species.size || actorProfile.size || null,
+    speed: baseSpeed === null ? null : Math.max(0, Math.round(baseSpeed + role.speed)),
+    darkvision: species.darkvision ?? (Number.isFinite(Number(actorProfile.darkvision)) ? Number(actorProfile.darkvision) : null)
+  };
   const body = {
-    size: foundation.overrides.size || species.size || actorProfile.size || null,
-    speed: foundation.overrides.speed !== ""
-      ? foundation.overrides.speed
-      : baseSpeed === null ? null : Math.max(0, Math.round(baseSpeed + role.speed)),
-    darkvision: foundation.overrides.darkvision !== ""
-      ? foundation.overrides.darkvision
-      : species.darkvision ?? (Number.isFinite(Number(actorProfile.darkvision)) ? Number(actorProfile.darkvision) : null)
+    size: foundation.overrides.size || recommendedBody.size,
+    speed: foundation.overrides.speed !== "" ? foundation.overrides.speed : recommendedBody.speed,
+    darkvision: foundation.overrides.darkvision !== "" ? foundation.overrides.darkvision : recommendedBody.darkvision
   };
 
   const achievedAttackBonuses = Object.fromEntries(
@@ -275,6 +276,7 @@ export function buildFoundationPlan(inputConfig = {}, actorProfile = {}) {
     achievedAttackBonuses,
     achievedSaveDcs,
     body,
+    recommendedBody,
     casting: {
       enabled: Boolean(role.castingMode),
       mode: role.castingMode ?? "none",

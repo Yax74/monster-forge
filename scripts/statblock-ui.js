@@ -1,6 +1,6 @@
 import { ABILITIES, DEFAULTS } from "./constants.js";
 import { abilityModifier } from "./foundation.js";
-import { modifierRegistry, normalizeCustomTraits, customTraitDelta, traitModifierLabel, SKILLS } from "./statblock.js";
+import { modifierRegistry, normalizeCustomTraits, customTraitDelta, traitModifierLabel, SKILLS, MOVEMENTS, SENSES, readNpcFields } from "./statblock.js";
 import { getBoostCatalog, recommendBoosts } from "./boosts.js";
 import { applyRecommendedAttacks } from "./engine.js";
 
@@ -83,22 +83,83 @@ export function installStatblockControls(root,form,{preview,activate,readConfig}
   reload();
   for(const el of root.querySelectorAll("[data-add-custom-trait]"))el.addEventListener("click",()=>addTrait());
   for(const el of root.querySelectorAll("[data-jump-tab]"))el.addEventListener("click",()=>activate(el.dataset.jumpTab));
+  const popover=node("div","mf-attribute-popover");
+  popover.setAttribute("popover","auto");
+  popover.setAttribute("role","dialog");
+  popover.setAttribute("aria-label","Attribute settings");
+  form.append(popover);
+  root.querySelector(".mf-tabs")?.addEventListener("click",()=>{if(popover.matches(":popover-open"))popover.hidePopover();});
+  form.addEventListener("mf-profile-loaded",()=>{if(popover.matches(":popover-open"))popover.hidePopover();});
+  function openAttributeSettings(input,anchor,target,label){
+    if(popover.matches(":popover-open"))popover.hidePopover();
+    popover.replaceChildren();
+    const header=node("div","mf-attribute-popover-heading");
+    header.append(node("strong",null,label+" settings"),button("xmark","Close settings",()=>popover.hidePopover()));
+    popover.append(header);
+    if(input.dataset.recommended!=null)
+      popover.append(node("p","mf-attribute-status","Recommended: "+input.dataset.recommended+" · "+(input.value===""?"Automatic":"Manual override")));
+    const name=input.name;
+    const group=name.startsWith("foundation.overrides.abilities.")?"abilities":name.endsWith(".speed")?"body":name.split(".").at(-1);
+    const managed=form.elements.namedItem("foundation.manage."+group);
+    // The real named field remains in the form so profile loading and section-scoped
+    // apply continue to work; each popover is a live proxy for the existing setting.
+    function proxyControl(original,labelText){
+      if(!original)return;
+      const row=node("label","mf-attribute-option");
+      const proxy=original.cloneNode(true);
+      proxy.removeAttribute("name");proxy.removeAttribute("id");
+      if(original.type==="checkbox"){proxy.checked=original.checked;row.append(proxy,node("span",null,labelText));}
+      else {proxy.value=original.value;row.append(node("span",null,labelText),proxy);}
+      proxy.addEventListener("change",()=>{if(original.type==="checkbox")original.checked=proxy.checked;else original.value=proxy.value;original.dispatchEvent(new Event("change",{bubbles:true}));});
+      popover.append(row);
+    }
+    if(form.elements.namedItem("foundation.mode")?.value==="apply"){
+      const groupLabel={hp:"Apply hit points",ac:"Apply armour class",body:"Apply size, speed & vision",abilities:"Apply all ability scores"}[group];
+      if(groupLabel)proxyControl(managed,groupLabel);
+      if(group==="hp")proxyControl(form.elements.namedItem("foundation.hpPolicy"),"Current HP after apply");
+    }
+    const selected=traits.flatMap(t=>t.modifiers.filter(m=>m.target===target||m.target.startsWith(target+".")).map(m=>t.name+" · "+traitModifierLabel(m)));
+    for(const line of selected)popover.append(node("small","mf-attribute-status",line));
+    if(target){
+      const add=button("bolt","Add modifier trait",()=>{popover.hidePopover();addTrait(target);});
+      add.append(node("span",null,"Add modifier trait"));popover.append(add);
+      if(selected.length){
+        const edit=button("pencil","Edit modifier traits",()=>{popover.hidePopover();activate("boosts");});
+        edit.append(node("span",null,"Edit existing modifiers"));popover.append(edit);
+      }
+    }
+    popover.showPopover();
+    const rect=anchor.getBoundingClientRect(),width=popover.offsetWidth,height=popover.offsetHeight;
+    popover.style.left=Math.max(8,Math.min(rect.left+rect.width/2-width/2,window.innerWidth-width-8))+"px";
+    popover.style.top=Math.max(8,rect.bottom+height+8<=window.innerHeight?rect.bottom+6:rect.top-height-6)+"px";
+  }
   for(const input of form.querySelectorAll("input[type=number][name],input[data-step-number][name]")){
     const name=input.name;
     const auto=name.startsWith("foundation.overrides.")||name.endsWith(".diceOverride");
     const step=Number(input.dataset.step??input.step)||1;
     const min=input.min===""?(name==="npcFields.initiative"?-100:0):Number(input.min);
     const max=input.max===""?1000:Number(input.max);
-    const wrap=node("div","mf-stepper");const parent=input.parentNode;parent.insertBefore(wrap,input);wrap.append(input);
+    const card=input.closest(".mf-stat-card");
+    const controls=card?.querySelector(".mf-card-controls");
+    const vital=card?.classList.contains("mf-vital-card");
+    const wrap=node("div",controls?"mf-stepper mf-card-stepper":"mf-stepper");
+    const parent=input.parentNode;parent.insertBefore(wrap,input);wrap.append(input);
+    const controlBar=controls??wrap;
+    const fieldLabel=card?.querySelector("label")?.textContent??input.closest("label")?.textContent.trim()??name;
     const emit=()=>{input.dispatchEvent(new Event("input",{bubbles:true}));input.dispatchEvent(new Event("change",{bubbles:true}));};
     const bump=delta=>{
       if(input.value && !Number.isFinite(Number(input.value))){globalThis.ui?.notifications?.warn("Edit this formula directly to change it.");return;}
       const current=input.value===""?Number(input.dataset.recommended??0):Number(input.value);
       input.value=String(Math.round(Math.max(min,Math.min(max,current+delta*step))*100)/100);emit();
     };
-    wrap.prepend(button("minus","Decrease "+name,()=>bump(-1)));
-    wrap.append(button("plus","Increase "+name,()=>bump(1)));
-    wrap.append(button("rotate-left",auto?"Return to automatic recommendation":"Restore default",()=>{
+    const decrease=button("minus","Decrease "+fieldLabel,()=>bump(-1));
+    if(controls&&!vital)controls.append(decrease);else wrap.prepend(decrease);
+    const increase=button("plus","Increase "+fieldLabel,()=>bump(1));
+    if(vital&&name==="foundation.overrides.speed"){
+      const unit=node("span","mf-speed-unit","ft");wrap.append(unit);
+    }
+    (vital?wrap:controlBar).append(increase);
+    const reset=button("rotate-left",auto?"Reset "+fieldLabel+" to recommendation":"Restore default "+fieldLabel,()=>{
       if(auto)input.value="";
       else if(["primary.count","secondary.count"].includes(name)){
         const recommended=applyRecommendedAttacks(readConfig());
@@ -108,8 +169,19 @@ export function installStatblockControls(root,form,{preview,activate,readConfig}
         const follow=form.elements.namedItem("followCrAttacks");if(follow)follow.checked=true;preview();return;
       }else input.value=String(path(DEFAULTS,name)??(name==="npcFields.initiative"?"":0));
       emit();
-    }));
-    const target=traitForField(name);if(target)wrap.append(button("bolt","Add a modifier trait for "+registry[target].label,()=>addTrait(target)));
+    });
+    if(vital){reset.classList.add("mf-recommended-button");reset.append(node("span",null,"Recommended"));}
+    controlBar.append(reset);
+    const target=traitForField(name);
+    if(target){
+      const trait=button("bolt","Add a modifier trait for "+registry[target].label,()=>addTrait(target));
+      if(controls){
+        const gear=button("gear",fieldLabel+" settings",event=>openAttributeSettings(input,event.currentTarget,target,fieldLabel));
+        gear.setAttribute("aria-haspopup","dialog");
+        gear.classList.add("mf-attribute-gear");
+        if(vital)card.append(gear);else controlBar.append(gear);
+      }else wrap.append(trait);
+    }
   }
   for(const field of form.querySelectorAll("select[name^='npcFields.'],input[type=checkbox][name^='npcFields.saveProficiencies.']")){
     const target=traitForField(field.name);
@@ -191,31 +263,80 @@ export function expectedDamageEstimate(plan,traits) {
   return {average:Math.round(total*10)/10,threeRound:Math.round(3*total*10)/10,primaryBonus:weapons[0]?.bonus};
 }
 
+const ABILITY_NAMES={str:"Strength",dex:"Dexterity",con:"Constitution",int:"Intelligence",wis:"Wisdom",cha:"Charisma"};
+const SKILL_ABILITIES={acr:"dex",ani:"wis",arc:"int",ath:"str",dec:"cha",his:"int",ins:"wis",itm:"cha",inv:"int",med:"wis",nat:"int",prc:"wis",prf:"cha",per:"cha",rel:"int",slt:"dex",ste:"dex",sur:"wis"};
+const titleCase=key=>key[0].toUpperCase()+key.slice(1);
+
+// Draft preview, not a simulation of arbitrary external Active Effects or formulas.
+export function sheetStatSummary(config,foundation,traits=[],actor) {
+  const fields=config.npcFields??readNpcFields(actor);
+  const abilityMods={},saves={},skills={},saveLabels=[],skillLabels=[];
+  const modifiers=normalizeCustomTraits(traits).flatMap(t=>t.modifiers);
+  const hasMode=targets=>{
+    const modes=modifiers.filter(m=>targets.includes(m.target));
+    const adv=modes.some(m=>m.operation==="advantage"),dis=modes.some(m=>m.operation==="disadvantage");
+    return adv===dis?0:adv?1:-1;
+  };
+  for(const key of ABILITIES){
+    const base=foundation.abilities[key];
+    const mod=abilityModifier(base+customTraitDelta(traits,"ability."+key,base));
+    abilityMods[key]=mod;
+    const baseProf=Number(fields.saveProficiencies?.[key]??0);
+    const prof=baseProf+customTraitDelta(traits,"saveProf."+key,baseProf);
+    const bonus=customTraitDelta(traits,"save",0)+customTraitDelta(traits,"save."+key,0);
+    saves[key]=mod+Math.floor(prof*foundation.proficiency)+bonus;
+    if(prof||bonus||hasMode(["save.mode","save."+key+".mode"]))saveLabels.push(ABILITY_NAMES[key]+" "+signed(saves[key]));
+  }
+  for(const [key,label] of Object.entries(SKILLS)){
+    const ability=actor?._source?.system?.skills?.[key]?.ability??SKILL_ABILITIES[key];
+    const baseProf=Number(fields.skills?.[key]??0);
+    const prof=baseProf+customTraitDelta(traits,"skillProf."+key,baseProf);
+    const bonus=customTraitDelta(traits,"check",0)+customTraitDelta(traits,"check."+ability,0)+customTraitDelta(traits,"skill."+key,0);
+    skills[key]=(abilityMods[ability]??0)+Math.floor(prof*foundation.proficiency)+bonus;
+    if(prof||bonus||hasMode(["check.mode","check."+ability+".mode","skill."+key+".mode"]))skillLabels.push(label+" "+signed(skills[key]));
+  }
+  const perceptionAbility=actor?._source?.system?.skills?.prc?.ability??"wis";
+  const passive=10+skills.prc+customTraitDelta(traits,"passive.prc",0)+5*hasMode(["check.mode","check."+perceptionAbility+".mode","skill.prc.mode"]);
+  const rangeLabel=(key,raw,target)=>{
+    if(raw!=null&&raw!==""&&!Number.isFinite(Number(raw)))return titleCase(key)+" (formula)";
+    const base=Number(raw)||0;
+    const total=Math.max(0,base+customTraitDelta(traits,target+"."+key,base));
+    return total?titleCase(key)+" "+total+" ft":null;
+  };
+  const senses=["darkvision",...SENSES].map(k=>rangeLabel(k,k==="darkvision"?foundation.body.darkvision:fields.senses?.[k],"sense")).filter(Boolean);
+  const movement=["walk",...MOVEMENTS].map(k=>rangeLabel(k,k==="walk"?foundation.body.speed:fields.movement?.[k],"movement")).filter(Boolean);
+  if(fields.hover)movement.push("Hover");
+  return {abilityMods,saves,skills,saveSummary:saveLabels.join(", ")||"None proficient",skillSummary:skillLabels.join(", ")||"None proficient",senseSummary:[...senses,"Passive Perception "+passive].join(", "),movementSummary:movement.join(", ")||"—"};
+}
+
 export function updateStatblockView(root,form,config,foundation,plan,activate,actor) {
   const traits=config.sections.boosts?config.customTraits??[]:[];
-  const recommend={...foundation.derived,speed:foundation.body.speed,darkvision:foundation.body.darkvision};
+  const recommend={...foundation.derived,speed:foundation.recommendedBody?.speed??foundation.body.speed,darkvision:foundation.recommendedBody?.darkvision??foundation.body.darkvision};
   for(const ability of ABILITIES)recommend["abilities."+ability]=foundation.recommendedAbilities[ability];
   for(const input of form.querySelectorAll("input[name^='foundation.overrides.']")){
     const key=input.name.slice("foundation.overrides.".length);const val=recommend[key];
     if(val==null||input.type!=="number")continue;
     input.dataset.recommended=val;input.placeholder=String(val);
     input.closest(".mf-stepper")?.classList.toggle("is-overridden",input.value!=="");
+    input.closest(".mf-stat-card")?.classList.toggle("is-overridden",input.value!=="");
     input.title=input.value===""?"Automatic · recommended "+val:"Manual override · recommended "+val;
   }
+  const stats=sheetStatSummary(config,foundation,traits,actor);
   for(const ability of ABILITIES){
-    const base=foundation.abilities[ability];
-    const mod=abilityModifier(base+customTraitDelta(traits,"ability."+ability,base));
-    text(root,"[data-sheet-ability-mod='"+ability+"']",signed(mod));
-    const baseProf=Number(config.npcFields?.saveProficiencies?.[ability]??0);
-    const prof=baseProf+customTraitDelta(traits,"saveProf."+ability,baseProf);
-    text(root,"[data-sheet-save='"+ability+"']",signed(mod+prof*foundation.proficiency+customTraitDelta(traits,"save",0)+customTraitDelta(traits,"save."+ability,0)));
+    text(root,"[data-sheet-ability-mod='"+ability+"']",signed(stats.abilityMods[ability]));
+    text(root,"[data-sheet-save='"+ability+"']",signed(stats.saves[ability]));
   }
-  const dexScore=foundation.abilities.dex;
-  const initBase=Number(config.npcFields?.initiative||0);
-  const init=abilityModifier(dexScore+customTraitDelta(traits,"ability.dex",dexScore))+(Number.isFinite(initBase)?initBase:0)+customTraitDelta(traits,"initiative",0)+(config.sections.boosts?plan.boosts.impact?.initiative??0:0);
+  for(const skill of Object.keys(SKILLS))text(root,"[data-sheet-skill='"+skill+"']",signed(stats.skills[skill]));
+  text(root,"[data-sheet-save-summary]",stats.saveSummary);
+  text(root,"[data-sheet-skill-summary]",stats.skillSummary);
+  text(root,"[data-sheet-sense-summary]",stats.senseSummary);
+  text(root,"[data-sheet-movement-summary]",stats.movementSummary);
+  const fields=config.npcFields??readNpcFields(actor);
+  const legres=Number(fields.legendaryResistance)||0;
+  text(root,"[data-sheet-legres]",Math.max(0,legres+customTraitDelta(traits,"legres",legres))+" uses");
+  const initBase=Number(fields.initiative||0);
+  const init=stats.abilityMods.dex+(Number.isFinite(initBase)?initBase:0)+customTraitDelta(traits,"initiative",0)+(config.sections.boosts?plan.boosts.impact?.initiative??0:0);
   text(root,"[data-sheet-initiative]",Number.isFinite(initBase)?"Total "+signed(init):"Formula-based");
-  const skills=Object.entries(config.npcFields?.skills??{}).filter(([,v])=>v>0).map(([k])=>SKILLS[k]);
-  text(root,"[data-sheet-skill-summary]",skills.length?skills.join(", "):"None proficient");
   const name=form.elements.namedItem("newNpc.name");if(name)text(root,"[data-sheet-name]",name.value||"New Creature");
   const img=root.querySelector("[data-sheet-portrait]");if(img){const value=form.elements.namedItem("newNpc.img")?.value||"icons/svg/mystery-man.svg";if(img.getAttribute("src")!==value)img.src=value;}
   const list=root.querySelector("[data-sheet-feature-list]");

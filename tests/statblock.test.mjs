@@ -95,3 +95,16 @@ test("custom traits participate in section-scoped replacement and undo",async()=
   assert.equal(actor.items.size,2);
   assert.ok(actor.items.has("unrelated"));
 });
+
+test("compact statblock summarizes drafted saves, expertise, senses and passive perception", async()=>{
+  const {sheetStatSummary}=await import("../scripts/statblock-ui.js");
+  const fields={saveProficiencies:{str:1},skills:{ath:2,prc:.5},movement:{fly:"40",climb:"@abilities.str.value"},senses:{blindsight:10},hover:true};
+  const foundation={abilities:{str:18,dex:12,con:16,int:10,wis:12,cha:14},proficiency:3,body:{speed:30,darkvision:60}};
+  const modifiers=[{name:"Keen",modifiers:[{target:"skill.prc",operation:"add",value:2},{target:"passive.prc",operation:"add",value:1},{target:"skill.prc.mode",operation:"advantage",value:1}]}];
+  const summary=sheetStatSummary({npcFields:fields},foundation,modifiers);
+  assert.equal(summary.saveSummary,"Strength +7");
+  assert.equal(summary.skillSummary,"Athletics +10, Perception +4");
+  assert.equal(summary.senseSummary,"Darkvision 60 ft, Blindsight 10 ft, Passive Perception 20");
+  assert.equal(summary.movementSummary,"Walk 30 ft, Climb (formula), Fly 40 ft, Hover");
+  assert.equal(summary.abilityMods.str,4);
+});

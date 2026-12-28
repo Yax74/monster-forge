@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.1 — Compact statblock
+
+- Rebuilt core statistics as editable cards with large scores, separate compact step/reset controls, and separate attribute settings popovers.
+- Added collapsible save, skill, sense and movement summaries with live draft bonuses and passive Perception.
+- Moved individual apply settings and HP policy into attribute cogs and additional statistics into collapsible rows and fixed oversized icon button styling in both Foundry themes.
+
 ## 2.0.0 — V14 statblock first pass
 
 - Unified identity, creature profile and foundation in editable Statblock; retained Features, Combat, Review and GM Setup.

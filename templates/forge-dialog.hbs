@@ -107,6 +107,69 @@
         {{#unless isNewNpc}}<button type="button" class="mf-tab-apply" data-apply-section="foundation"><i class="fa-solid fa-check"></i> Apply to NPC</button>{{/unless}}
       </div>
       <div data-section-body="foundation">
+        <div class="mf-stat-vitals">
+          <div class="mf-stat-card mf-vital-card"><label for="mf-stat-ac">Armour class</label><input id="mf-stat-ac" type="number" name="foundation.overrides.ac" min="1" max="40" value="{{foundation.overrides.ac}}" placeholder="Auto"><small data-modifier-total hidden></small><div class="mf-card-controls"></div></div>
+          <div class="mf-stat-card mf-vital-card"><label for="mf-stat-hp">Hit points</label><input id="mf-stat-hp" type="number" name="foundation.overrides.hp" min="1" max="10000" step="5" value="{{foundation.overrides.hp}}" placeholder="Auto"><small data-modifier-total hidden></small><div class="mf-card-controls"></div></div>
+          <div class="mf-stat-card mf-vital-card"><label for="mf-stat-speed">Speed</label><input id="mf-stat-speed" type="number" name="foundation.overrides.speed" min="0" max="300" step="5" value="{{foundation.overrides.speed}}" placeholder="Auto"><div class="mf-card-controls"></div></div>
+        </div>
+        <div class="mf-ability-editor">
+          <div class="mf-ability-grid" aria-label="Ability scores">
+            {{#each foundation.abilityFields}}
+            <div class="mf-stat-card mf-ability-card" data-ability="{{key}}">
+              <label for="mf-ability-{{key}}">{{label}}</label>
+              <input id="mf-ability-{{key}}" type="number" name="foundation.overrides.abilities.{{key}}" min="1" max="30" value="{{value}}" placeholder="Auto">
+              <span class="mf-card-modifier" data-sheet-ability-mod="{{key}}" aria-label="Ability modifier">—</span>
+              <div class="mf-card-controls"></div>
+            </div>
+            {{/each}}
+          </div>
+        </div>
+
+        <details class="mf-sheet-details mf-stat-detail">
+          <summary><span class="mf-stat-detail-heading">Saving Throws <i class="fa-solid fa-plus mf-detail-toggle" aria-hidden="true"></i></span><span class="mf-stat-summary" data-sheet-save-summary>—</span></summary>
+          <div class="mf-sheet-saves">{{#each npcFields.saves}}<div class="mf-sheet-save"><label><input type="checkbox" name="npcFields.saveProficiencies.{{key}}" {{#if checked}}checked{{/if}}> {{label}} <b data-sheet-save="{{key}}">—</b></label></div>{{/each}}</div>
+        </details>
+        <details class="mf-sheet-details mf-stat-detail">
+          <summary><span class="mf-stat-detail-heading">Skills <i class="fa-solid fa-plus mf-detail-toggle" aria-hidden="true"></i></span><span class="mf-stat-summary" data-sheet-skill-summary>—</span></summary>
+          <div class="mf-grid mf-grid-3">{{#each npcFields.skillRows}}<label>{{label}} <b data-sheet-skill="{{key}}">—</b><select name="npcFields.skills.{{key}}">{{#each options}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/each}}</div>
+        </details>
+        <details class="mf-sheet-details mf-stat-detail">
+          <summary><span class="mf-stat-detail-heading">Senses <i class="fa-solid fa-pencil mf-detail-toggle" aria-hidden="true"></i></span><span class="mf-stat-summary" data-sheet-sense-summary>—</span></summary>
+          <div class="mf-grid mf-grid-2">
+            <label>Darkvision <input type="number" name="foundation.overrides.darkvision" min="0" max="1000" step="30" value="{{foundation.overrides.darkvision}}" placeholder="Auto"></label>
+            {{#each npcFields.vision}}<label>{{label}} <input type="number" name="npcFields.senses.{{key}}" min="0" max="1000" step="30" value="{{value}}" placeholder="0"></label>{{/each}}
+          </div>
+        </details>
+        <details class="mf-sheet-details mf-stat-detail">
+          <summary><span class="mf-stat-detail-heading">Movement <i class="fa-solid fa-pencil mf-detail-toggle" aria-hidden="true"></i></span><span class="mf-stat-summary" data-sheet-movement-summary>—</span></summary>
+          <div class="mf-grid mf-grid-2">
+            <label>Size <select name="foundation.overrides.size">{{#each foundation.sizeOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+            {{#each npcFields.movements}}<label>{{label}} <input type="text" name="npcFields.movement.{{key}}" value="{{value}}" placeholder="0" data-step-number data-step="5"></label>{{/each}}
+            <label class="mf-switch"><input type="checkbox" name="npcFields.hover" {{#if npcFields.hover}}checked{{/if}}> Hover</label>
+          </div>
+        </details>
+        <details class="mf-sheet-details mf-stat-detail">
+          <summary><span class="mf-stat-detail-heading">Initiative <i class="fa-solid fa-pencil mf-detail-toggle" aria-hidden="true"></i></span><span class="mf-stat-summary" data-sheet-initiative>—</span></summary>
+          <div class="mf-grid mf-grid-2"><label>Initiative bonus <input type="text" name="npcFields.initiative" value="{{npcFields.initiative}}" placeholder="0" data-step-number></label></div>
+        </details>
+        <details class="mf-sheet-details">
+          <summary>Damage, condition immunities &amp; languages</summary>
+          <div class="mf-grid mf-grid-2 mf-sheet-traits">{{#each npcFields.traitRows}}<div><label>{{label}}<select name="npcFields.traits.{{key}}.values" multiple size="4">{{#each options}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label><label>Custom <input type="text" name="npcFields.traits.{{key}}.custom" value="{{custom}}"></label></div>{{/each}}</div>
+        </details>
+        <details class="mf-sheet-details mf-stat-detail">
+          <summary><span class="mf-stat-detail-heading">Legendary Resistance <i class="fa-solid fa-pencil mf-detail-toggle" aria-hidden="true"></i></span><span class="mf-stat-summary" data-sheet-legres>—</span></summary>
+          <div class="mf-grid mf-grid-2"><label>Uses <input type="number" name="npcFields.legendaryResistance" min="0" max="30" value="{{npcFields.legendaryResistance}}"></label></div>
+        </details>
+        <details class="mf-sheet-details">
+          <summary>Offence benchmarks</summary>
+          <div class="mf-grid mf-grid-3">
+            <label>Attack bonus <input type="number" name="foundation.overrides.attackBonus" min="-5" max="30" value="{{foundation.overrides.attackBonus}}" placeholder="Auto"></label>
+            <label>Save DC <input type="number" name="foundation.overrides.saveDc" min="5" max="40" value="{{foundation.overrides.saveDc}}" placeholder="Auto"></label>
+            <label>DPR <input type="number" name="foundation.overrides.dpr" min="0" max="2000" step="0.5" value="{{foundation.overrides.dpr}}" placeholder="Auto"></label>
+          </div>
+          <p class="mf-help">Benchmarks guide generation. Use attribute traits for actual roll modifiers; actor-derived attacks include native roll modifiers.</p>
+        </details>
+        <div hidden>
         <div class="mf-foundation-controls" data-foundation-apply>
           <div class="mf-check-grid" aria-label="Managed actor fields">
             <label class="mf-switch"><input type="checkbox" name="foundation.manage.hp" {{#if foundation.manage.hp}}checked{{/if}}> Hit points</label>
@@ -118,59 +181,10 @@
             <select name="foundation.hpPolicy">{{#each foundation.hpPolicyOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
           </label>
         </div>
-
-        <div class="mf-stat-vitals">
-          <label>Hit points <input type="number" name="foundation.overrides.hp" min="1" max="10000" step="5" value="{{foundation.overrides.hp}}" placeholder="Auto"></label>
-          <label>Armour class <input type="number" name="foundation.overrides.ac" min="1" max="40" value="{{foundation.overrides.ac}}" placeholder="Auto"></label>
-          <label>Walking speed <input type="number" name="foundation.overrides.speed" min="0" max="300" step="5" value="{{foundation.overrides.speed}}" placeholder="Auto"></label>
-          <label>Initiative bonus <input type="text" name="npcFields.initiative" value="{{npcFields.initiative}}" placeholder="0" data-step-number><small data-sheet-initiative>—</small></label>
-        </div>
-        <div class="mf-ability-editor">
-          <div class="mf-mini-heading">Ability scores</div>
-          <p class="mf-help">Automatic values follow the creature profile. Edit or step a number to lock it; reset resumes automatic scaling.</p>
-          <div class="mf-ability-grid">
-            {{#each foundation.abilityFields}}
-            <label data-ability="{{key}}">
-              <span>{{label}}</span>
-              <input type="number" name="foundation.overrides.abilities.{{key}}" min="1" max="30" value="{{value}}" placeholder="Auto">
-              <small>Rec. <b data-preview="ability-{{key}}-suggested">—</b> · Mod <b data-sheet-ability-mod="{{key}}">—</b></small>
-            </label>
-            {{/each}}
-          </div>
-        </div>
-
-        <label class="mf-switch mf-field-policy"><input type="checkbox" name="npcFields.present" value="1" checked> Apply initiative, skills, saves, extra movement, senses, resistances and languages</label>
-        <div class="mf-sheet-group">
-          <h4>Saving Throws</h4>
-          <div class="mf-sheet-saves">{{#each npcFields.saves}}<label><input type="checkbox" name="npcFields.saveProficiencies.{{key}}" {{#if checked}}checked{{/if}}> {{label}} <b data-sheet-save="{{key}}">—</b></label>{{/each}}</div>
         </div>
         <details class="mf-sheet-details">
-          <summary>Skills <small data-sheet-skill-summary></small></summary>
-          <div class="mf-grid mf-grid-3">{{#each npcFields.skillRows}}<label>{{label}}<select name="npcFields.skills.{{key}}">{{#each options}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/each}}</div>
-        </details>
-        <div class="mf-sheet-group">
-          <h4>Movement &amp; senses</h4>
-          <div class="mf-grid mf-grid-4">
-            <label>Size <select name="foundation.overrides.size">{{#each foundation.sizeOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
-            <label>Darkvision <input type="number" name="foundation.overrides.darkvision" min="0" max="1000" step="30" value="{{foundation.overrides.darkvision}}" placeholder="Auto"></label>
-            {{#each npcFields.movements}}<label>{{label}} <input type="text" name="npcFields.movement.{{key}}" value="{{value}}" placeholder="0" data-step-number data-step="5"></label>{{/each}}
-            {{#each npcFields.vision}}<label>{{label}} <input type="number" name="npcFields.senses.{{key}}" min="0" max="1000" step="30" value="{{value}}" placeholder="0"></label>{{/each}}
-            <label class="mf-switch"><input type="checkbox" name="npcFields.hover" {{#if npcFields.hover}}checked{{/if}}> Hover</label>
-          </div>
-        </div>
-        <details class="mf-sheet-details">
-          <summary>Damage, condition immunities &amp; languages</summary>
-          <div class="mf-grid mf-grid-2 mf-sheet-traits">{{#each npcFields.traitRows}}<div><label>{{label}}<select name="npcFields.traits.{{key}}.values" multiple size="4">{{#each options}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label><label>Custom <input type="text" name="npcFields.traits.{{key}}.custom" value="{{custom}}"></label></div>{{/each}}</div>
-        </details>
-        <label>Legendary resistance uses <input type="number" name="npcFields.legendaryResistance" min="0" max="30" value="{{npcFields.legendaryResistance}}"></label>
-        <details class="mf-sheet-details">
-          <summary>Offence benchmarks</summary>
-          <div class="mf-grid mf-grid-3">
-            <label>Attack bonus <input type="number" name="foundation.overrides.attackBonus" min="-5" max="30" value="{{foundation.overrides.attackBonus}}" placeholder="Auto"></label>
-            <label>Save DC <input type="number" name="foundation.overrides.saveDc" min="5" max="40" value="{{foundation.overrides.saveDc}}" placeholder="Auto"></label>
-            <label>DPR <input type="number" name="foundation.overrides.dpr" min="0" max="2000" step="0.5" value="{{foundation.overrides.dpr}}" placeholder="Auto"></label>
-          </div>
-          <p class="mf-help">Benchmarks guide generation. Use attribute traits for actual roll modifiers; actor-derived attacks include native roll modifiers.</p>
+          <summary>Apply options</summary>
+          <label class="mf-switch mf-field-policy"><input type="checkbox" name="npcFields.present" value="1" checked> Apply initiative, skills, saves, extra movement, senses, resistances and languages</label>
         </details>
       </div>
     </section>
