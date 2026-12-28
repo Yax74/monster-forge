@@ -1,111 +1,34 @@
 <div class="monster-forge">
-  <header class="mf-hero">
-    <div>
-
-      <h2 data-sheet-name>{{actor.name}}</h2>
-      <p>{{#if isNewNpc}}Uncreated NPC draft{{else}}<span data-generated-count>{{actor.generated}}</span> generated items{{/if}}</p>
-    </div>
-    {{#unless isNewNpc}}<div class="mf-management" aria-label="Generated item management">
-      <button type="button" data-action="undo" {{#unless actor.hasUndo}}disabled{{/unless}}>
-        <i class="fa-solid fa-rotate-left"></i> Undo last
-      </button>
-      <button type="button" data-action="remove" {{#unless actor.generated}}disabled{{/unless}}>
-        <i class="fa-solid fa-broom"></i> Remove generated
-      </button>
-    </div>{{/unless}}
+  <header class="mf-forge-toolbar">
+    <strong>Monster Forge</strong>
+    <button type="button" class="mf-top-cog" data-popup-open="module" aria-label="Module settings" title="Module settings"><i aria-hidden="true" class="fa-solid fa-gear"></i></button>
   </header>
-
-  <div class="mf-profile-toolbar">
-    <label>Build profile
-      <select data-profile-select>{{#each profileOptions}}<option value="{{value}}">{{label}}</option>{{/each}}</select>
-    </label>
-    <input type="text" maxlength="60" data-profile-name placeholder="Name this build profile" aria-label="Build profile name">
-    <button type="button" data-action="save-profile"><i class="fa-solid fa-floppy-disk"></i> Save / update</button>
-    <button type="button" data-action="delete-profile" title="Delete selected profile"><i class="fa-solid fa-trash"></i></button>
-  </div>
-
-  {{#if actor.hasLegacyData}}
-  <p class="mf-callout" data-attacks-only><i class="fa-solid fa-wand-magic-sparkles"></i> Legacy macro data was detected. Replace mode will adopt and replace only legacy attack items when Attacks is enabled.</p>
-  {{/if}}
-
-  {{#if actor.importedSpecies}}
-  <p class="mf-callout"><i class="fa-solid fa-link"></i> Species was read from this actor's Wraeclast NPC Generator data: <strong>{{actor.importedSpecies}}</strong>.</p>
-  {{/if}}
-
-  {{#if actor.existingOffense}}
-  <p class="mf-callout mf-callout-warning" data-attacks-only><i class="fa-solid fa-triangle-exclamation"></i> This actor already has {{actor.existingOffense}} ungenerated offensive item(s): {{actor.existingOffenseNames}}{{#if actor.existingOffenseMore}}, plus {{actor.existingOffenseMore}} more{{/if}}. <span data-preview="existing-note">Their damage is not included in the generated DPR budget.</span></p>
-  {{/if}}
-
   <nav class="mf-tabs" role="tablist" aria-label="Monster Forge sections">
-    <button type="button" role="tab" class="mf-tab is-active" id="mf-tab-statblock" aria-controls="mf-panel-statblock" aria-selected="true" data-tab-target="statblock"><i class="fa-solid fa-id-card"></i><span>Statblock</span></button>
-    <div class="mf-tab-entry"><button type="button" role="tab" class="mf-tab" id="mf-tab-boosts" aria-controls="mf-panel-boosts" aria-selected="false" tabindex="-1" data-tab-target="boosts"><i class="fa-solid fa-bolt"></i><span>Features</span></button><label class="mf-tab-toggle" title="Apply features"><input type="checkbox" name="sections.traits" {{#if config.sections.boosts}}checked{{/if}} aria-label="Enable features"><span></span></label></div>
-    <button type="button" role="tab" class="mf-tab" id="mf-tab-combat" aria-controls="mf-panel-combat" aria-selected="false" tabindex="-1" data-tab-target="combat"><i class="fa-solid fa-swords"></i><span>Combat</span></button>
-    <button type="button" role="tab" class="mf-tab" id="mf-tab-review" aria-controls="mf-panel-review" aria-selected="false" tabindex="-1" data-tab-target="review"><i class="fa-solid fa-clipboard-check"></i><span>Review</span></button>
-    {{#if isGM}}<button type="button" role="tab" class="mf-tab" id="mf-tab-gm-setup" aria-controls="mf-panel-gm-setup" aria-selected="false" tabindex="-1" data-tab-target="gm-setup"><i class="fa-solid fa-gear"></i><span>GM setup</span></button>{{/if}}
+    <div class="mf-tab-entry"><button type="button" role="tab" class="mf-tab is-active" id="mf-tab-statblock" aria-controls="mf-panel-statblock" aria-selected="true" data-tab-target="statblock"><i aria-hidden="true" class="fa-solid fa-id-card"></i><span>Statblock</span></button><label class="mf-tab-toggle" title="Apply statblock"><input type="checkbox" name="sections.statblock" {{#if tabStates.statblock}}checked{{/if}} aria-label="Apply statblock"><span></span></label></div>
+    <div class="mf-tab-entry"><button type="button" role="tab" class="mf-tab" id="mf-tab-boosts" aria-controls="mf-panel-boosts" aria-selected="false" tabindex="-1" data-tab-target="boosts"><i aria-hidden="true" class="fa-solid fa-bolt"></i><span>Traits</span></button><label class="mf-tab-toggle" title="Apply traits"><input type="checkbox" name="sections.traits" {{#if tabStates.traits}}checked{{/if}} aria-label="Apply traits"><span></span></label></div>
+    <div class="mf-tab-entry"><button type="button" role="tab" class="mf-tab" id="mf-tab-combat" aria-controls="mf-panel-combat" aria-selected="false" tabindex="-1" data-tab-target="combat"><i aria-hidden="true" class="fa-solid fa-swords"></i><span>Combat</span></button><label class="mf-tab-toggle" title="Apply combat"><input type="checkbox" name="sections.combat" {{#if tabStates.combat}}checked{{/if}} aria-label="Apply combat"><span></span></label></div>
+    <button type="button" role="tab" class="mf-tab" id="mf-tab-review" aria-controls="mf-panel-review" aria-selected="false" tabindex="-1" data-tab-target="review"><i aria-hidden="true" class="fa-solid fa-clipboard-check"></i><span>Review</span></button>
   </nav>
-  <div class="mf-live-budget" aria-label="Live damage and accuracy">
-    <div><small>Target DPR on hit</small><strong data-preview="target">—</strong></div>
-    <div><small>Calculated DPR on hit</small><strong data-preview="achieved">—</strong></div>
-    <div><small>Variance</small><strong data-preview="variance">—</strong></div>
-    <div><small>Expected generated DPR (65% ref.; custom traits only)</small><strong data-sheet-expected-dpr>—</strong></div>
-  </div>
   <div class="mf-tab-stack">
     <div class="mf-tab-panel is-active mf-statblock" id="mf-panel-statblock" role="tabpanel" aria-labelledby="mf-tab-statblock" data-tab-panel="statblock">
 
-    {{#if isNewNpc}}
     <section class="mf-section mf-identity">
-
-      <div class="mf-identity-fields"><img data-sheet-portrait src="icons/svg/mystery-man.svg" alt="NPC portrait"><div class="mf-grid mf-grid-3">
-        <label>Name <input type="text" name="newNpc.name" maxlength="100" value="New Creature" required autofocus></label>
-        <label>Creature type <select name="newNpc.creatureType">{{#each creatureTypeOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
-        <label>Species / lineage <select data-new-species-picker aria-label="Species or lineage">{{#each newSpeciesOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select><input type="hidden" name="newNpc.species" value="human"></label>
-        <label class="mf-new-npc-image">Portrait / token image path <span class="mf-inline"><input type="text" name="newNpc.img" placeholder="icons/svg/mystery-man.svg"><button type="button" data-pick-portrait title="Browse portrait"><i class="fa-solid fa-folder-open"></i></button></span></label>
-        <label class="mf-switch"><input type="checkbox" name="newNpc.addSpeciesTraits" {{#if defaultSpeciesTraits}}checked{{/if}}> Add species traits</label>
-      </div></div>
-      <p class="mf-help">Creature type controls the species selector. Non-humanoids use their creature type as species; humanoids can select a lineage such as drow, duergar, deep gnome, or gemling.</p>
-    </section>
-    {{else}}
-    <div class="mf-identity-fields mf-existing-identity"><img src="{{identity.img}}" alt="NPC portrait"><div><h3>{{actor.name}}</h3><p>{{identity.creatureType}} · {{identity.species}}</p></div></div>
-    {{/if}}
-    <section class="mf-section" data-section-panel="build">
-      <div class="mf-section-heading">
-        <div><h3>Creature profile</h3></div><label class="mf-switch"><input type="checkbox" name="sections.build" {{#if config.sections.build}}checked{{/if}}> Apply CR</label>
-        {{#unless isNewNpc}}<button type="button" class="mf-tab-apply" data-apply-section="build"><i class="fa-solid fa-check"></i> Apply to NPC</button>{{/unless}}
-      </div>
-
-      <div data-section-body="build" data-planning-body>
-        <div class="mf-grid mf-grid-4">
-          <label>Challenge rating
-            <select name="cr">{{#each crOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
-          </label>
-          <label>Combat role
-            <select name="foundation.role">{{#each foundation.roleOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
-          </label>
-          <label>Creature tier
-            <select name="foundation.tier">{{#each foundation.tierOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
-          </label>
-          {{#unless isNewNpc}}
-          <label>Species / profile
-            <select name="foundation.species">{{#each foundation.speciesOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
-          </label>
-          {{/unless}}
+      <div class="mf-identity-fields">
+        <div class="mf-portrait-block"><img data-sheet-portrait src="{{identity.img}}" alt="NPC portrait"><button type="button" class="mf-attribute-gear" data-popup-open="identity" aria-label="Edit identity" title="Edit portrait and name"><i aria-hidden="true" class="fa-solid fa-gear"></i></button></div>
+        <div class="mf-identity-summary">
+          <h2 data-sheet-name>{{identity.name}}</h2>
+          <div class="mf-profile-characteristics"><span data-sheet-characteristics>—</span><button type="button" class="mf-attribute-gear" data-popup-open="characteristics" aria-label="Edit creature characteristics" title="Edit creature characteristics"><i aria-hidden="true" class="fa-solid fa-gear"></i></button></div>
+          <div class="mf-profile-chips">
+            <div><span data-sheet-cr>—</span><button type="button" class="mf-attribute-gear" data-popup-open="cr" aria-label="Edit challenge rating" title="Edit challenge rating"><i aria-hidden="true" class="fa-solid fa-gear"></i></button></div>
+            <div><span data-sheet-role>—</span><button type="button" class="mf-attribute-gear" data-popup-open="role" aria-label="Edit combat role" title="Edit combat role"><i aria-hidden="true" class="fa-solid fa-gear"></i></button></div>
+            <div><span data-sheet-tier>—</span><button type="button" class="mf-attribute-gear" data-popup-open="tier" aria-label="Edit creature tier" title="Edit creature tier"><i aria-hidden="true" class="fa-solid fa-gear"></i></button></div>
+          </div>
         </div>
-        <div class="mf-grid mf-grid-2 mf-build-options">
-          <label>Actor write mode
-            <select name="foundation.mode">{{#each foundation.modeOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
-          </label>
-          <label data-casting-ability>Spellcasting ability
-            <select name="foundation.castingAbility">{{#each foundation.castingAbilityOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
-          </label>
-        </div>
+        {{#unless isNewNpc}}<button type="button" class="mf-tab-apply" data-apply-section="statblock"><i aria-hidden="true" class="fa-solid fa-check"></i> Apply to NPC</button>{{/unless}}
       </div>
     </section>
 
     <section class="mf-section" data-section-panel="foundation">
-      <div class="mf-section-heading">
-        <div><h3>Core statistics</h3></div><label class="mf-switch"><input type="checkbox" name="sections.foundation" {{#if config.sections.foundation}}checked{{/if}}> Apply statistics</label>
-        {{#unless isNewNpc}}<button type="button" class="mf-tab-apply" data-apply-section="foundation"><i class="fa-solid fa-check"></i> Apply to NPC</button>{{/unless}}
-      </div>
       <div data-section-body="foundation">
         <div class="mf-stat-vitals">
           <div class="mf-stat-card mf-vital-card"><label for="mf-stat-ac">Armour class</label><input id="mf-stat-ac" type="number" name="foundation.overrides.ac" min="1" max="40" value="{{foundation.overrides.ac}}" placeholder="Auto"><small data-modifier-total hidden></small><div class="mf-card-controls"></div></div>
@@ -125,88 +48,31 @@
           </div>
         </div>
 
-        <details class="mf-sheet-details mf-stat-detail">
-          <summary><span class="mf-stat-detail-heading">Saving Throws <i class="fa-solid fa-plus mf-detail-toggle" aria-hidden="true"></i></span><span class="mf-stat-summary" data-sheet-save-summary>—</span></summary>
-          <div class="mf-sheet-saves">{{#each npcFields.saves}}<div class="mf-sheet-save"><label><input type="checkbox" name="npcFields.saveProficiencies.{{key}}" {{#if checked}}checked{{/if}}> {{label}} <b data-sheet-save="{{key}}">—</b></label></div>{{/each}}</div>
-        </details>
-        <details class="mf-sheet-details mf-stat-detail">
-          <summary><span class="mf-stat-detail-heading">Skills <i class="fa-solid fa-plus mf-detail-toggle" aria-hidden="true"></i></span><span class="mf-stat-summary" data-sheet-skill-summary>—</span></summary>
-          <div class="mf-grid mf-grid-3">{{#each npcFields.skillRows}}<label>{{label}} <b data-sheet-skill="{{key}}">—</b><select name="npcFields.skills.{{key}}">{{#each options}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/each}}</div>
-        </details>
-        <details class="mf-sheet-details mf-stat-detail">
-          <summary><span class="mf-stat-detail-heading">Senses <i class="fa-solid fa-pencil mf-detail-toggle" aria-hidden="true"></i></span><span class="mf-stat-summary" data-sheet-sense-summary>—</span></summary>
-          <div class="mf-grid mf-grid-2">
-            <label>Darkvision <input type="number" name="foundation.overrides.darkvision" min="0" max="1000" step="30" value="{{foundation.overrides.darkvision}}" placeholder="Auto"></label>
-            {{#each npcFields.vision}}<label>{{label}} <input type="number" name="npcFields.senses.{{key}}" min="0" max="1000" step="30" value="{{value}}" placeholder="0"></label>{{/each}}
-          </div>
-        </details>
-        <details class="mf-sheet-details mf-stat-detail">
-          <summary><span class="mf-stat-detail-heading">Movement <i class="fa-solid fa-pencil mf-detail-toggle" aria-hidden="true"></i></span><span class="mf-stat-summary" data-sheet-movement-summary>—</span></summary>
-          <div class="mf-grid mf-grid-2">
-            <label>Size <select name="foundation.overrides.size">{{#each foundation.sizeOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
-            {{#each npcFields.movements}}<label>{{label}} <input type="text" name="npcFields.movement.{{key}}" value="{{value}}" placeholder="0" data-step-number data-step="5"></label>{{/each}}
-            <label class="mf-switch"><input type="checkbox" name="npcFields.hover" {{#if npcFields.hover}}checked{{/if}}> Hover</label>
-          </div>
-        </details>
-        <details class="mf-sheet-details mf-stat-detail">
-          <summary><span class="mf-stat-detail-heading">Initiative <i class="fa-solid fa-pencil mf-detail-toggle" aria-hidden="true"></i></span><span class="mf-stat-summary" data-sheet-initiative>—</span></summary>
-          <div class="mf-grid mf-grid-2"><label>Initiative bonus <input type="text" name="npcFields.initiative" value="{{npcFields.initiative}}" placeholder="0" data-step-number></label></div>
-        </details>
-        <details class="mf-sheet-details">
-          <summary>Damage, condition immunities &amp; languages</summary>
-          <div class="mf-grid mf-grid-2 mf-sheet-traits">{{#each npcFields.traitRows}}<div><label>{{label}}<select name="npcFields.traits.{{key}}.values" multiple size="4">{{#each options}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label><label>Custom <input type="text" name="npcFields.traits.{{key}}.custom" value="{{custom}}"></label></div>{{/each}}</div>
-        </details>
-        <details class="mf-sheet-details mf-stat-detail">
-          <summary><span class="mf-stat-detail-heading">Legendary Resistance <i class="fa-solid fa-pencil mf-detail-toggle" aria-hidden="true"></i></span><span class="mf-stat-summary" data-sheet-legres>—</span></summary>
-          <div class="mf-grid mf-grid-2"><label>Uses <input type="number" name="npcFields.legendaryResistance" min="0" max="30" value="{{npcFields.legendaryResistance}}"></label></div>
-        </details>
-        <details class="mf-sheet-details">
-          <summary>Offence benchmarks</summary>
-          <div class="mf-grid mf-grid-3">
-            <label>Attack bonus <input type="number" name="foundation.overrides.attackBonus" min="-5" max="30" value="{{foundation.overrides.attackBonus}}" placeholder="Auto"></label>
-            <label>Save DC <input type="number" name="foundation.overrides.saveDc" min="5" max="40" value="{{foundation.overrides.saveDc}}" placeholder="Auto"></label>
-            <label>DPR <input type="number" name="foundation.overrides.dpr" min="0" max="2000" step="0.5" value="{{foundation.overrides.dpr}}" placeholder="Auto"></label>
-          </div>
-          <p class="mf-help">Benchmarks guide generation. Use attribute traits for actual roll modifiers; actor-derived attacks include native roll modifiers.</p>
-        </details>
-        <div hidden>
-        <div class="mf-foundation-controls" data-foundation-apply>
-          <div class="mf-check-grid" aria-label="Managed actor fields">
-            <label class="mf-switch"><input type="checkbox" name="foundation.manage.hp" {{#if foundation.manage.hp}}checked{{/if}}> Hit points</label>
-            <label class="mf-switch"><input type="checkbox" name="foundation.manage.ac" {{#if foundation.manage.ac}}checked{{/if}}> Armor class</label>
-            <label class="mf-switch"><input type="checkbox" name="foundation.manage.abilities" {{#if foundation.manage.abilities}}checked{{/if}}> Ability scores</label>
-            <label class="mf-switch"><input type="checkbox" name="foundation.manage.body" {{#if foundation.manage.body}}checked{{/if}}> Size, speed &amp; vision</label>
-          </div>
-          <label>Current HP after apply
-            <select name="foundation.hpPolicy">{{#each foundation.hpPolicyOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
-          </label>
-        </div>
-        </div>
-        <details class="mf-sheet-details">
-          <summary>Apply options</summary>
-          <label class="mf-switch mf-field-policy"><input type="checkbox" name="npcFields.present" value="1" checked> Apply initiative, skills, saves, extra movement, senses, resistances and languages</label>
-        </details>
+        <div class="mf-stat-summary-row"><div><strong>Saving Throws</strong><span class="mf-stat-summary" data-sheet-save-summary>—</span></div><button type="button" class="mf-attribute-gear" data-popup-open="saves" aria-label="Edit Saving Throws" title="Edit Saving Throws"><i aria-hidden="true" class="fa-solid fa-gear"></i></button></div>
+        <div class="mf-stat-summary-row"><div><strong>Skills</strong><span class="mf-stat-summary" data-sheet-skill-summary>—</span></div><button type="button" class="mf-attribute-gear" data-popup-open="skills" aria-label="Edit Skills" title="Edit Skills"><i aria-hidden="true" class="fa-solid fa-gear"></i></button></div>
+        <div class="mf-stat-summary-row"><div><strong>Senses</strong><span class="mf-stat-summary" data-sheet-sense-summary>—</span></div><button type="button" class="mf-attribute-gear" data-popup-open="senses" aria-label="Edit Senses" title="Edit Senses"><i aria-hidden="true" class="fa-solid fa-gear"></i></button></div>
+        <div class="mf-stat-summary-row"><div><strong>Movement</strong><span class="mf-stat-summary" data-sheet-movement-summary>—</span></div><button type="button" class="mf-attribute-gear" data-popup-open="movement" aria-label="Edit Movement" title="Edit Movement"><i aria-hidden="true" class="fa-solid fa-gear"></i></button></div>
+        <div class="mf-stat-summary-row"><div><strong>Initiative</strong><span class="mf-stat-summary" data-sheet-initiative>—</span></div><button type="button" class="mf-attribute-gear" data-popup-open="initiative" aria-label="Edit Initiative" title="Edit Initiative"><i aria-hidden="true" class="fa-solid fa-gear"></i></button></div>
+        <div class="mf-stat-summary-row"><div><strong>Damage, conditions &amp; languages</strong><span class="mf-stat-summary" data-sheet-defences>—</span></div><button type="button" class="mf-attribute-gear" data-popup-open="defences" aria-label="Edit damage, conditions and languages" title="Edit damage, conditions and languages"><i aria-hidden="true" class="fa-solid fa-gear"></i></button></div>
+        <div class="mf-stat-summary-row"><div><strong>Legendary Resistance</strong><span class="mf-stat-summary" data-sheet-legres>—</span></div><button type="button" class="mf-attribute-gear" data-popup-open="legres" aria-label="Edit Legendary Resistance" title="Edit Legendary Resistance"><i aria-hidden="true" class="fa-solid fa-gear"></i></button></div>
+
       </div>
     </section>
 
-      <section class="mf-section mf-sheet-list" data-sheet-drop>
-        <div class="mf-section-heading"><h3>Features &amp; traits</h3><button type="button" data-add-custom-trait><i class="fa-solid fa-bolt"></i> New modifier trait</button><button type="button" data-jump-tab="boosts"><i class="fa-solid fa-plus"></i> Feature library</button></div>
-        <div data-sheet-feature-list></div>
-        <small>Drop an Item from your world or a compendium to include it with its activities and effects.</small>
-        <div data-sheet-imported-items>{{#each importedContent}}<div class="mf-sheet-item" data-imported-uuid="{{uuid}}"><input type="checkbox" name="content.items" value="{{uuid}}" checked hidden><span>{{name}}</span><button type="button" title="Remove imported feature"><i class="fa-solid fa-trash"></i></button></div>{{/each}}</div>
-      </section>
-      <section class="mf-section mf-sheet-list">
-        <div class="mf-section-heading"><h3>Actions</h3><button type="button" data-jump-tab="combat"><i class="fa-solid fa-pencil"></i> Combat editor</button></div>
-        <div data-sheet-action-list></div>
-      </section>
     </div>
     <section class="mf-section mf-tab-panel" id="mf-panel-boosts" role="tabpanel" aria-labelledby="mf-tab-boosts" data-tab-panel="boosts" hidden>
       <div class="mf-section-heading mf-library-heading">
-        <div><h3>Features</h3></div>
-        {{#unless isNewNpc}}<button type="button" class="mf-tab-apply" data-apply-section="traits"><i class="fa-solid fa-check"></i> Apply to NPC</button>{{/unless}}
+        <div><h3>Traits</h3></div>
+        {{#unless isNewNpc}}<button type="button" class="mf-tab-apply" data-apply-section="traits"><i aria-hidden="true" class="fa-solid fa-check"></i> Apply to NPC</button>{{/unless}}
       </div>
+      <section class="mf-sheet-list" data-sheet-drop>
+        <div class="mf-section-heading"><h3>Selected traits</h3><button type="button" data-add-custom-trait><i aria-hidden="true" class="fa-solid fa-bolt"></i> New modifier trait</button></div>
+        <div data-sheet-feature-list></div>
+        <small>Drop an Item from your world or a compendium to include it with its activities and effects.</small>
+        <div data-sheet-imported-items>{{#each importedContent}}<div class="mf-sheet-item" data-imported-uuid="{{uuid}}"><input type="checkbox" name="content.items" value="{{uuid}}" checked hidden><span>{{name}}</span><button type="button" title="Remove imported trait"><i aria-hidden="true" class="fa-solid fa-trash"></i></button></div>{{/each}}</div>
+      </section>
       <div class="mf-custom-traits" data-custom-traits-editor>
-        <div class="mf-section-heading"><h4>Custom modifier traits</h4><button type="button" data-add-custom-trait><i class="fa-solid fa-plus"></i> Add trait</button></div>
+        <div class="mf-section-heading"><h4>Custom modifier traits</h4><button type="button" data-add-custom-trait><i aria-hidden="true" class="fa-solid fa-plus"></i> Add trait</button></div>
         <input type="hidden" name="customTraits" value="{{customTraitsJson}}">
         <div data-custom-traits-list></div>
       </div>
@@ -215,8 +81,8 @@
       <div class="mf-subheading-row mf-boost-toolbar">
         <div><strong>{{contentGroupCount}} categories · {{boosts.found}} boosts</strong> <small data-boost-selected-count>{{boosts.selectedCount}} selected</small></div>
         <div class="mf-heading-actions">
-          <button type="button" class="mf-link-button" data-action="recommend-boosts"><i class="fa-solid fa-wand-magic-sparkles"></i> Use role/tier suggestions</button>
-          <button type="button" class="mf-link-button" data-action="clear-boosts"><i class="fa-solid fa-eraser"></i> Clear boosts</button>
+          <button type="button" class="mf-link-button" data-action="recommend-boosts"><i aria-hidden="true" class="fa-solid fa-wand-magic-sparkles"></i> Use role/tier suggestions</button>
+          <button type="button" class="mf-link-button" data-action="clear-boosts"><i aria-hidden="true" class="fa-solid fa-eraser"></i> Clear boosts</button>
         </div>
       </div>
       <div class="mf-content-filters">
@@ -241,7 +107,7 @@
           </div>
         </details>
         {{else}}
-        <p class="mf-help">No tagged NPC actions, traits, or boosts were found. Configure Item compendiums in GM setup or add entries to the bundled pack.</p>
+        <p class="mf-help">No tagged NPC actions, traits, or boosts were found. Configure Item compendiums in module settings or add entries to the bundled pack.</p>
         {{/each}}
       </div>
       {{#each boosts.warnings}}<p class="mf-callout mf-callout-warning">{{this}}</p>{{/each}}
@@ -250,17 +116,49 @@
       <p class="mf-help">When the Traits tab is off, existing generated traits and boosts are preserved. Selected Items carry their D&amp;D5e activity and effects onto the NPC; the activity runs natively and Midi-QOL/DAE data supplies supported automation.</p>
     </section>
 
-    <div class="mf-tab-panel mf-combat-stack" id="mf-panel-combat" role="tabpanel" aria-labelledby="mf-tab-combat" data-tab-panel="combat" hidden><section class="mf-section" data-section-panel="attacks">
+    <div class="mf-tab-panel mf-combat-stack" id="mf-panel-combat" role="tabpanel" aria-labelledby="mf-tab-combat" data-tab-panel="combat" hidden>
+      <div class="mf-section-heading"><h3>Combat</h3>{{#unless isNewNpc}}<button type="button" class="mf-tab-apply" data-apply-section="combat"><i aria-hidden="true" class="fa-solid fa-check"></i> Apply to NPC</button>{{/unless}}</div>
+  <div class="mf-live-budget" aria-label="Live damage and accuracy">
+    <div><small>Target DPR on hit</small><strong data-preview="target">—</strong></div>
+    <div><small>Calculated DPR on hit</small><strong data-preview="achieved">—</strong></div>
+    <div><small>Variance</small><strong data-preview="variance">—</strong></div>
+    <div><small>Expected generated DPR (65% ref.; custom traits only)</small><strong data-sheet-expected-dpr>—</strong></div>
+  </div>
+  {{#if actor.hasLegacyData}}
+  <p class="mf-callout" data-attacks-only><i aria-hidden="true" class="fa-solid fa-wand-magic-sparkles"></i> Legacy macro data was detected. Replace mode will adopt and replace only legacy attack items when Attacks is enabled.</p>
+  {{/if}}
+
+  {{#if actor.importedSpecies}}
+  <p class="mf-callout"><i aria-hidden="true" class="fa-solid fa-link"></i> Species was read from this actor's Wraeclast NPC Generator data: <strong>{{actor.importedSpecies}}</strong>.</p>
+  {{/if}}
+
+  {{#if actor.existingOffense}}
+  <p class="mf-callout mf-callout-warning" data-attacks-only><i aria-hidden="true" class="fa-solid fa-triangle-exclamation"></i> This actor already has {{actor.existingOffense}} ungenerated offensive item(s): {{actor.existingOffenseNames}}{{#if actor.existingOffenseMore}}, plus {{actor.existingOffenseMore}} more{{/if}}. <span data-preview="existing-note">Their damage is not included in the generated DPR budget.</span></p>
+  {{/if}}
+
+      <section class="mf-section mf-sheet-list">
+        <div class="mf-section-heading"><h3>Actions</h3></div>
+        <div data-sheet-action-list></div>
+      </section>
+        <details class="mf-sheet-details">
+          <summary>Offence benchmarks</summary>
+          <div class="mf-grid mf-grid-3">
+            <label>Attack bonus <input type="number" name="foundation.overrides.attackBonus" min="-5" max="30" value="{{foundation.overrides.attackBonus}}" placeholder="Auto"></label>
+            <label>Save DC <input type="number" name="foundation.overrides.saveDc" min="5" max="40" value="{{foundation.overrides.saveDc}}" placeholder="Auto"></label>
+            <label>DPR <input type="number" name="foundation.overrides.dpr" min="0" max="2000" step="0.5" value="{{foundation.overrides.dpr}}" placeholder="Auto"></label>
+          </div>
+          <p class="mf-help">Benchmarks guide generation. Use attribute traits for actual roll modifiers; actor-derived attacks include native roll modifiers.</p>
+        </details><section class="mf-section" data-section-panel="attacks">
       <div class="mf-section-heading">
-        <div><h3>Attacks &amp; riders</h3></div><label class="mf-switch"><input type="checkbox" name="sections.attacks" {{#if config.sections.attacks}}checked{{/if}}> Apply attacks</label>
-        {{#unless isNewNpc}}<button type="button" class="mf-tab-apply" data-apply-section="attacks"><i class="fa-solid fa-check"></i> Apply to NPC</button>{{/unless}}
+        <div><h3>Attacks &amp; riders</h3></div>
+
       </div>
       <div data-section-body="attacks">
         <div class="mf-subheading-row">
           <h4>Damage budget</h4>
           <div class="mf-heading-actions">
             <label class="mf-switch"><input type="checkbox" name="followCrAttacks" {{#if config.followCrAttacks}}checked{{/if}}> Follow CR count</label>
-            <button type="button" class="mf-link-button" data-action="recommend-attacks"><i class="fa-solid fa-wand-magic-sparkles"></i> Use suggested count now</button>
+            <button type="button" class="mf-link-button" data-action="recommend-attacks"><i aria-hidden="true" class="fa-solid fa-wand-magic-sparkles"></i> Use suggested count now</button>
           </div>
         </div>
         <div class="mf-grid mf-grid-3">
@@ -270,7 +168,7 @@
           <label>Attack accuracy <select name="accuracyMode">{{#each accuracyOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
           <label>Saving throw DC <select name="saveDcMode">{{#each saveDcOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
           <label>Condition automation <select name="riderAutomation">{{#each riderAutomationOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
-          <label>Generated item behavior <select name="applyMode">{{#each applyModeOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+
         </div>
         <div class="mf-grid mf-grid-3 mf-burning-settings" data-burning-settings>
           <label>Burning damage dice<input type="number" name="burningDamage.dice" min="1" max="20" value="{{burningDamage.dice}}"></label>
@@ -279,9 +177,9 @@
         </div>
         <p class="mf-help" data-burning-budget-note>Burning damage is applied by the rider after failed saves and is shown separately from the FoF budget because its total depends on saves and duration.</p>
         {{#if integration.ready}}
-        <p class="mf-help mf-integration-ready"><i class="fa-solid fa-link"></i> Midi-QOL and DAE are active. Automated riders can trigger their save after a hit and apply the condition on failure.</p>
+        <p class="mf-help mf-integration-ready"><i aria-hidden="true" class="fa-solid fa-link"></i> Midi-QOL and DAE are active. Automated riders can trigger their save after a hit and apply the condition on failure.</p>
         {{else}}
-        <p class="mf-help"><i class="fa-solid fa-circle-info"></i> Automated rider data can still be generated, but save chaining and condition application require active Midi-QOL and DAE modules.</p>
+        <p class="mf-help"><i aria-hidden="true" class="fa-solid fa-circle-info"></i> Automated rider data can still be generated, but save chaining and condition application require active Midi-QOL and DAE modules.</p>
         {{/if}}
 
         <div class="mf-subheading-row mf-attack-heading">
@@ -369,9 +267,9 @@
 
 
     <section class="mf-section" data-section-panel="otherActions">
-      <div class="mf-section-heading"><div><h3>Other actions</h3></div><label class="mf-switch"><input type="checkbox" name="sections.otherActions" {{#if config.sections.otherActions}}checked{{/if}}> Apply additional actions</label>{{#unless isNewNpc}}<button type="button" class="mf-tab-apply" data-apply-section="otherActions"><i class="fa-solid fa-check"></i> Apply to NPC</button>{{/unless}}</div>
+      <div class="mf-section-heading"><div><h3>Other actions</h3></div></div>
       <div data-section-body="otherActions">
-      <p class="mf-help">Allocate slices of the same FoF DPR target to actions outside Multiattack. The main action receives the unallocated remainder. Choose automatic damage, a save, or an attack roll, then set area targets and cooldowns. Recharge and rest limits are written onto the generated Items. Non-damaging options and defensive features stay in Traits, where their native activity controls action use.</p>
+      <p class="mf-help">Allocate slices of the same FoF DPR target to actions outside Multiattack. The main action receives the unallocated remainder. Choose automatic damage, a save, or an attack roll, then set area targets and cooldowns. Recharge and rest limits are written onto the generated Items. Non-damaging options and defensive traits stay in Traits, where their native activity controls action use.</p>
       <div class="mf-other-action-list">
         {{#each otherActionRows}}
         <details class="mf-other-action" data-other-action="{{key}}">
@@ -408,7 +306,7 @@
 
     </div>
     <section class="mf-preview mf-tab-panel" id="mf-panel-review" role="tabpanel" aria-labelledby="mf-tab-review" data-tab-panel="review" hidden>
-      <div class="mf-section-heading"><div><span class="mf-step"><i class="fa-solid fa-chart-line"></i></span><h3>Review &amp; sanity check</h3></div></div>
+      <div class="mf-section-heading"><div><span class="mf-step"><i aria-hidden="true" class="fa-solid fa-chart-line"></i></span><h3>Review &amp; sanity check</h3></div></div>
       <div class="mf-review-sections">
         <div><strong>Build</strong><span data-preview="section-build">—</span></div>
         <div><strong>Foundation</strong><span data-preview="section-foundation">—</span></div>
@@ -445,9 +343,51 @@
       <div class="mf-audit-grid mf-boost-impact" data-preview="boost-impact" hidden></div>
       <ul class="mf-warnings" data-preview="warnings"></ul>
     </section>
-    {{#if isGM}}
-    <section class="mf-section mf-tab-panel" id="mf-panel-gm-setup" role="tabpanel" aria-labelledby="mf-tab-gm-setup" data-tab-panel="gm-setup" hidden>
-      <div class="mf-section-heading"><div><span class="mf-step"><i class="fa-solid fa-gear"></i></span><h3>GM setup</h3></div></div>
+
+  </div>
+  <div data-popup-bank hidden>
+<div class="mf-foundation-controls" data-foundation-apply>
+          <div class="mf-check-grid" aria-label="Managed actor fields">
+            <label class="mf-switch"><input type="checkbox" name="foundation.manage.hp" {{#if foundation.manage.hp}}checked{{/if}}> Hit points</label>
+            <label class="mf-switch"><input type="checkbox" name="foundation.manage.ac" {{#if foundation.manage.ac}}checked{{/if}}> Armor class</label>
+            <label class="mf-switch"><input type="checkbox" name="foundation.manage.abilities" {{#if foundation.manage.abilities}}checked{{/if}}> Ability scores</label>
+            <label class="mf-switch"><input type="checkbox" name="foundation.manage.body" {{#if foundation.manage.body}}checked{{/if}}> Size, speed &amp; vision</label>
+          </div>
+          <label>Current HP after apply
+            <select name="foundation.hpPolicy">{{#each foundation.hpPolicyOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+          </label>
+        </div>
+<div data-attribute-fields="saves"><div class="mf-sheet-saves">{{#each npcFields.saves}}<div class="mf-sheet-save"><label><input type="checkbox" name="npcFields.saveProficiencies.{{key}}" {{#if checked}}checked{{/if}}> {{label}} <b data-sheet-save="{{key}}">—</b></label></div>{{/each}}</div></div>
+<div data-attribute-fields="skills"><div class="mf-grid mf-grid-3">{{#each npcFields.skillRows}}<label>{{label}} <b data-sheet-skill="{{key}}">—</b><select name="npcFields.skills.{{key}}">{{#each options}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/each}}</div></div>
+<div data-attribute-fields="senses"><div class="mf-grid mf-grid-2">
+            <label>Darkvision <input type="number" name="foundation.overrides.darkvision" min="0" max="1000" step="30" value="{{foundation.overrides.darkvision}}" placeholder="Auto"></label>
+            {{#each npcFields.vision}}<label>{{label}} <input type="number" name="npcFields.senses.{{key}}" min="0" max="1000" step="30" value="{{value}}" placeholder="0"></label>{{/each}}
+          </div></div>
+<div data-attribute-fields="movement"><div class="mf-grid mf-grid-2">
+
+            {{#each npcFields.movements}}<label>{{label}} <input type="text" name="npcFields.movement.{{key}}" value="{{value}}" placeholder="0" data-step-number data-step="5"></label>{{/each}}
+            <label class="mf-switch"><input type="checkbox" name="npcFields.hover" {{#if npcFields.hover}}checked{{/if}}> Hover</label>
+          </div></div>
+<div data-attribute-fields="initiative"><div class="mf-grid mf-grid-2"><label>Initiative bonus <input type="text" name="npcFields.initiative" value="{{npcFields.initiative}}" placeholder="0" data-step-number></label></div></div>
+<div data-attribute-fields="legres"><div class="mf-grid mf-grid-2"><label>Uses <input type="number" name="npcFields.legendaryResistance" min="0" max="30" value="{{npcFields.legendaryResistance}}"></label></div></div>
+<div data-attribute-fields="defences"><div class="mf-grid mf-grid-2 mf-sheet-traits">{{#each npcFields.traitRows}}<div><label>{{label}}<select name="npcFields.traits.{{key}}.values" multiple size="4">{{#each options}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label><label>Custom <input type="text" name="npcFields.traits.{{key}}.custom" value="{{custom}}"></label></div>{{/each}}</div></div>
+<div data-attribute-fields="identity"><label>Name <input type="text" name="newNpc.name" maxlength="100" value="{{identity.name}}" required></label><label>Portrait / token image path <span class="mf-inline"><input type="text" name="newNpc.img" value="{{identity.img}}" placeholder="icons/svg/mystery-man.svg"><button type="button" data-pick-portrait title="Browse portrait"><i aria-hidden="true" class="fa-solid fa-folder-open"></i></button></span></label></div>
+<div data-attribute-fields="characteristics"><label>Creature type <select name="newNpc.creatureType">{{#each creatureTypeOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label><label>Species / lineage <select data-new-species-picker aria-label="Species or lineage">{{#each newSpeciesOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select><input type="hidden" name="newNpc.species" value="{{identity.species}}"></label><label>Size <select name="foundation.overrides.size">{{#each foundation.sizeOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{#if isNewNpc}}<label class="mf-switch"><input type="checkbox" name="newNpc.addSpeciesTraits" {{#if defaultSpeciesTraits}}checked{{/if}}> Add species traits</label>{{/if}}</div>
+<div data-attribute-fields="cr"><label>Challenge rating<select name="cr">{{#each crOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label></div>
+<div data-attribute-fields="role"><label>Combat role<select name="foundation.role">{{#each foundation.roleOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label><label data-casting-ability>Spellcasting ability <select name="foundation.castingAbility">{{#each foundation.castingAbilityOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label></div>
+<div data-attribute-fields="tier"><label>Creature tier<select name="foundation.tier">{{#each foundation.tierOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label></div>
+<div data-attribute-fields="ac"><label>AC calculation <select name="foundation.acMode">{{#each foundation.acModeOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label><label data-ac-custom>Custom AC formula <input type="text" name="foundation.acFormula" value="{{foundation.acFormula}}" placeholder="10 + @abilities.dex.mod"></label><div data-ac-equipment><label>Armour <select name="foundation.acEquipment.armor">{{#each armorOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label><label>Shield <select name="foundation.acEquipment.shield">{{#each shieldOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label><small>Uses native equipped Items. Add armour to the NPC inventory to make it selectable. Choose Preserve actor calculation to keep existing custom formulas.</small></div></div>
+<div data-attribute-fields="hp"><label>Hit dice formula <input type="text" name="foundation.hpFormula" value="{{foundation.hpFormula}}" placeholder="e.g. 8d8 + 16"></label><small>Optional roll formula, separate from maximum HP.</small></div>
+<div data-attribute-fields="module"><h4>Build profiles</h4><div class="mf-profile-toolbar">
+    <label>Build profile
+      <select data-profile-select>{{#each profileOptions}}<option value="{{value}}">{{label}}</option>{{/each}}</select>
+    </label>
+    <input type="text" maxlength="60" data-profile-name placeholder="Name this build profile" aria-label="Build profile name">
+    <button type="button" data-action="save-profile"><i aria-hidden="true" class="fa-solid fa-floppy-disk"></i> Save / update</button>
+    <button type="button" data-action="delete-profile" title="Delete selected profile"><i aria-hidden="true" class="fa-solid fa-trash"></i></button>
+  </div><h4>Apply behaviour</h4><label>Actor write mode <select name="foundation.mode">{{#each foundation.modeOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label><label>Generated item behavior <select name="applyMode">{{#each applyModeOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label><label class="mf-switch"><input type="checkbox" name="npcFields.present" value="1" checked> Apply skills, saves, initiative, extra movement, senses, resistances and languages</label>{{#unless isNewNpc}}<div class="mf-management"><button type="button" data-action="undo" {{#unless actor.hasUndo}}disabled{{/unless}}><i aria-hidden="true" class="fa-solid fa-rotate-left"></i> Undo last</button><button type="button" data-action="remove" {{#unless actor.generated}}disabled{{/unless}}><i aria-hidden="true" class="fa-solid fa-broom"></i> Remove generated</button><span data-generated-count>{{actor.generated}}</span> generated items</div>{{/unless}}    {{#if isGM}}
+    <section class="mf-module-settings-group">
+      <div class="mf-section-heading"><div><h3>GM setup</h3></div></div>
       <p class="mf-help">Choose Item compendiums that Monster Forge should scan for tagged NPC actions, traits, species traits, boost definitions, and species profiles. The bundled Monster Forge pack is always included.</p>
       <label class="mf-switch"><input type="checkbox" name="gm.defaultSpeciesTraits" {{#if defaultSpeciesTraits}}checked{{/if}}> Add species traits to new NPCs by default</label>
       <div class="mf-compendium-list">
@@ -455,9 +395,9 @@
         <label class="mf-content-card"><input type="checkbox" name="gm.contentPack" value="{{id}}" {{#if linked}}checked{{/if}}><span><strong>{{label}}</strong><small>{{id}}</small></span></label>
         {{else}}<p class="mf-help">No additional Item compendiums are available in this world.</p>{{/each}}
       </div>
-      <button type="button" data-action="save-gm-setup"><i class="fa-solid fa-floppy-disk"></i> Save GM setup</button>
+      <button type="button" data-action="save-gm-setup"><i aria-hidden="true" class="fa-solid fa-floppy-disk"></i> Save GM setup</button>
       <p class="mf-help">Only Item compendiums can be linked. Add item flags under <code>flags.monster-forge.library</code>; available kinds are <code>action</code>, <code>trait</code>, <code>species-trait</code>, <code>boost</code>, and <code>species-profile</code>.</p>
     </section>
-    {{/if}}
+    {{/if}}</div>
   </div>
 </div>

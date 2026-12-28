@@ -52,6 +52,68 @@ export function scoreForModifier(modifier) {
   return Math.round(clamp(10 + 2 * Number(modifier), 1, 30, 10));
 }
 
+export const AC_MODES = {
+  flat: "Flat override", natural: "Natural armour", equipped: "Equipped armour / unarmoured",
+  unarmored: "Unarmoured", mage: "Mage armour", draconic: "Draconic resilience",
+  unarmoredMonk: "Monk unarmoured defence", unarmoredBarb: "Barbarian unarmoured defence",
+  unarmoredBard: "Bard unarmoured defence", custom: "Custom formula", preserve: "Preserve actor calculation"
+};
+
+export function nativeAcMode(ac = {}) {
+  if (ac.override != null && Number.isFinite(Number(ac.override))) return "flat";
+  const calcs = [...(ac.calcs ?? [])];
+  if (ac.formulas?.length) return ac.formulas.length===1 && ac.formulas[0].label==="Monster Forge" && !calcs.length ? "custom" : "preserve";
+  if (calcs.length===2 && calcs.includes("armored") && calcs.includes("unarmored")) return "equipped";
+  if (calcs.length===1 && calcs[0]==="armored") return "equipped";
+  if (calcs.length===1 && Object.hasOwn(AC_MODES,calcs[0])) return calcs[0];
+  return "preserve";
+}
+
+export function nativeAcUpdate(foundation) {
+  const { acMode: mode, acFormula } = foundation.config;
+  if (mode==="preserve") return {};
+  if (mode==="flat") return {"system.attributes.ac.override": foundation.final.ac};
+  const calcs=mode==="equipped"?["armored","unarmored"]:mode==="custom"?[]:[mode];
+  const update={"system.attributes.ac.override":null,"system.attributes.ac.calcs":calcs};
+  if(mode==="natural")update["system.attributes.ac.flat"]=foundation.final.ac;
+  if(mode==="custom") {
+    if(!acFormula.trim()) throw new Error("Enter a custom AC formula or choose another AC calculation.");
+    update["system.attributes.ac.formulas"]=[{formula:acFormula,label:"Monster Forge",armored:null,shielded:null}];
+  } else {
+    // An explicit native calculation selection replaces custom formulas; Preserve leaves them untouched.
+    update["system.attributes.ac.formulas"]=[];
+  }
+  return update;
+}
+
+// The final armour class is calculated by D&D5e, not written as a fixed value.
+// Estimate the common native modes from draft ability scores and equipped Items.
+export function estimateNativeAc(foundation, actor) {
+  const mode=foundation.config.acMode;
+  const items=Array.from(actor?.items?.values?.()??actor?.items??[]).filter(i=>i.type==="equipment");
+  const selected=foundation.config.acEquipment;
+  const getEquip=(shield)=> {
+    const key=shield?"shield":"armor", choice=selected[key];
+    const matches=items.filter(i=>shield?i.system?.type?.value==="shield":["light","medium","heavy"].includes(i.system?.type?.value));
+    return choice==="none"?null:choice?matches.find(i=>i.id===choice):matches.find(i=>i.system?.equipped);
+  };
+  const armor=getEquip(false),shield=getEquip(true);
+  const mods=foundation.abilityMods, shieldValue=Number(shield?.system?.armor?.value)||0;
+  if(mode==="flat")return foundation.final.ac;
+  if(mode==="natural")return foundation.final.ac+shieldValue;
+  if(mode==="preserve")return actor?.system?.attributes?.ac?.value??null;
+  if(mode==="custom")return null;
+  if(mode==="equipped"&&armor){
+    const dex=armor.system.type.value==="heavy"?0:Math.min(mods.dex,armor.system.armor?.dex??Infinity);
+    return (Number(armor.system.armor?.value)||10)+dex+shieldValue;
+  }
+  if(armor)return null; // Unarmoured formula is unavailable when wearing armour.
+  if(mode==="unarmoredMonk"&&shield)return null;
+  const base=["mage","draconic"].includes(mode)?13:10;
+  const extra={unarmoredMonk:"wis",unarmoredBarb:"con",unarmoredBard:"cha"}[mode];
+  return base+mods.dex+(extra?mods[extra]:0)+shieldValue;
+}
+
 export function normalizeFoundationConfig(input = {}) {
   const source = input.foundation ?? input;
   const defaults = DEFAULTS.foundation;
@@ -68,6 +130,10 @@ export function normalizeFoundationConfig(input = {}) {
       ? source.castingAbility
       : defaults.castingAbility,
     hpPolicy: source.hpPolicy === "full" ? "full" : "ratio",
+    hpFormula: String(source.hpFormula ?? "").trim().slice(0,200),
+    acMode: Object.hasOwn(AC_MODES,source.acMode)?source.acMode:"flat",
+    acFormula: String(source.acFormula??"").trim().slice(0,200),
+    acEquipment: {armor:String(source.acEquipment?.armor??"").slice(0,80),shield:String(source.acEquipment?.shield??"").slice(0,80)},
     manage: {
       hp: manage.hp !== false,
       ac: manage.ac !== false,

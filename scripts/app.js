@@ -30,7 +30,7 @@ import { applyRecommendedAttacks, buildDamagePlan, getCrStats, mergeDefaults } f
 import {
   buildFoundationPlan,
   getEffectiveActorProfile,
-  normalizeFoundationConfig
+  normalizeFoundationConfig, AC_MODES, nativeAcMode
 } from "./foundation.js";
 import {
   calculateBoostImpact,
@@ -168,6 +168,13 @@ async function buildContext(actor, config, isNewNpc = false) {
     try { const item = await fromUuid(uuid); return {uuid, name: item?.name ?? uuid}; }
     catch { return {uuid, name: uuid}; }
   }));
+  const creatureType = isNewNpc ? "humanoid" : actor.system?.details?.type?.value || actor.flags?.[MODULE_ID]?.identity?.creatureType || "humanoid";
+  const rawSpecies = isNewNpc ? "human" : actor.flags?.[MODULE_ID]?.identity?.species || actor.system?.details?.type?.subtype || (creatureType==="humanoid" ? "human" : creatureType);
+  const speciesKey=Object.keys(getSpeciesProfiles()).find(k=>k.toLowerCase()===String(rawSpecies).replaceAll(" ","").toLowerCase())??rawSpecies;
+  const speciesEntries=Object.entries(getSpeciesProfiles()).filter(([key])=>key!=="preserve"&&!CREATURE_TYPES.includes(key)).map(([key,profile])=>[key,profile.label]);
+  if(!speciesEntries.some(([key])=>key===speciesKey))speciesEntries.push([speciesKey,speciesKey]);
+  const equipment=Array.from(actor.items?.values?.()??actor.items??[]).filter(i=>i.type==="equipment");
+  const equipmentOptions=(shield)=>options([["","Keep equipped"],["none","None"],...equipment.filter(i=>shield?i.system?.type?.value==="shield":["light","medium","heavy"].includes(i.system?.type?.value)).map(i=>[i.id,i.name+(i.system?.equipped?" (equipped)":"")])],config.foundation.acEquipment?.[shield?"shield":"armor"]??"");
   return {
     npcFields: npcFieldsContext(readNpcFields(actor)),
     customTraitsJson: JSON.stringify(normalizeCustomTraits(config.customTraits)),
@@ -199,18 +206,12 @@ async function buildContext(actor, config, isNewNpc = false) {
     contentGroupCount: contentGroups.length,
     contentPacks: availableItemPacks().map((pack) => ({ ...pack, linked: configuredContentPacks().includes(pack.id) })),
     defaultSpeciesTraits: Boolean(game.settings.get(MODULE_ID, "defaultSpeciesTraits")),
-    creatureTypeOptions: options(CREATURE_TYPES.map((type) => [type, type[0].toUpperCase() + type.slice(1)]), "humanoid"),
-    newSpeciesOptions: options(Object.entries(getSpeciesProfiles())
-      .filter(([key]) => key !== "preserve" && !CREATURE_TYPES.includes(key))
-      .map(([key, species]) => [key, species.label]), "human"),
-    identity: {
-      name: actor.name,
-      creatureType: actor.flags?.[MODULE_ID]?.identity?.creatureType ?? actor.system?.details?.type?.value ?? "humanoid",
-      species: actor.flags?.[MODULE_ID]?.identity?.species ?? actor.system?.details?.type?.subtype ?? "human",
-      img: actor.img ?? "",
-      addSpeciesTraits: Boolean(game.settings.get(MODULE_ID, "defaultSpeciesTraits")),
-      hasIdentity: Boolean(actor.flags?.[MODULE_ID]?.identity)
-    },
+    creatureTypeOptions: options(CREATURE_TYPES.map((type) => [type, type[0].toUpperCase() + type.slice(1)]), creatureType),
+    newSpeciesOptions: options(speciesEntries,speciesKey),
+    tabStates: {statblock:config.sections.build||config.sections.foundation,traits:config.sections.boosts||config.sections.content,combat:config.sections.attacks||config.sections.otherActions},
+    armorOptions:equipmentOptions(false),
+    shieldOptions:equipmentOptions(true),
+    identity: {name: actor.name,creatureType,species:speciesKey,img:actor.img || "icons/svg/mystery-man.svg",addSpeciesTraits:Boolean(game.settings.get(MODULE_ID,"defaultSpeciesTraits")),hasIdentity:Boolean(actor.flags?.[MODULE_ID]?.identity)},
     actor: {
       name: actor.name,
       cr: getCrStats(config.cr).cr,
@@ -242,6 +243,7 @@ async function buildContext(actor, config, isNewNpc = false) {
     crOptions: options(CR_KEYS.map((cr) => [cr, `CR ${cr}`]), config.cr),
     foundation: {
       ...config.foundation,
+      acModeOptions: options(Object.entries(AC_MODES),config.foundation.acMode),
       modeOptions: options([
         ["apply", "Apply selected foundation fields"],
         ["audit", "Preview only; leave actor stats unchanged"]
@@ -382,6 +384,8 @@ export function parseForgeForm(form) {
   const data = new FormData(form);
   const creatureTypeField = form.elements.namedItem("newNpc.creatureType");
   const newCreatureType = creatureTypeField?.value ?? "humanoid";
+  const statblock=form.elements.namedItem("sections.statblock");
+  const combat=form.elements.namedItem("sections.combat");
   return {
     newNpc: {
       name: field(data, "newNpc.name", "New Creature").trim() || "New Creature",
@@ -395,12 +399,12 @@ export function parseForgeForm(form) {
     npcFields: parseNpcFields(data),
     cr: field(data, "cr", "0"),
     sections: {
-      build: data.has("sections.build"),
-      foundation: data.has("sections.foundation"),
+      build: statblock ? statblock.checked : data.has("sections.build"),
+      foundation: statblock ? statblock.checked : data.has("sections.foundation"),
       boosts: data.has("sections.traits"),
-      attacks: data.has("sections.attacks"),
+      attacks: combat ? combat.checked : data.has("sections.attacks"),
       content: data.has("sections.traits"),
-      otherActions: data.has("sections.otherActions")
+      otherActions: combat ? combat.checked : data.has("sections.otherActions")
     },
     foundation: {
       mode: field(data, "foundation.mode", "apply"),
@@ -411,6 +415,10 @@ export function parseForgeForm(form) {
         : field(data, "foundation.species", "preserve"),
       castingAbility: field(data, "foundation.castingAbility", "auto"),
       hpPolicy: field(data, "foundation.hpPolicy", "ratio"),
+      hpFormula: field(data,"foundation.hpFormula",""),
+      acMode: field(data,"foundation.acMode","flat"),
+      acFormula: field(data,"foundation.acFormula",""),
+      acEquipment: {armor:field(data,"foundation.acEquipment.armor",""),shield:field(data,"foundation.acEquipment.shield","")},
       manage: {
         hp: data.has("foundation.manage.hp"),
         ac: data.has("foundation.manage.ac"),
@@ -526,13 +534,8 @@ function setSectionStates(root, config, foundation, plan) {
     const panel = root.querySelector(`[data-section-panel='${section}']`);
     const body = root.querySelector(`[data-section-body='${section}']`);
     const badge = root.querySelector(`[data-tab-status='${section}']`);
-    panel?.classList.toggle("is-section-disabled", !enabled);
-    if (body) {
-      const remainsInteractive = body.hasAttribute("data-planning-body");
-      body.inert = !enabled && !remainsInteractive;
-      body.setAttribute("aria-disabled", String(!enabled && !remainsInteractive));
-      body.classList.toggle("is-planning-only", !enabled && remainsInteractive);
-    }
+    panel?.classList.remove("is-section-disabled");
+    if(body){body.inert=false;body.removeAttribute("aria-disabled");body.classList.remove("is-planning-only");}
     if (badge) {
       badge.textContent = foundation.config.mode === "audit" && ["build", "foundation"].includes(section) && enabled
         ? "Preview"
@@ -550,6 +553,10 @@ function setSectionStates(root, config, foundation, plan) {
   setText(root, "[data-preview='section-boosts']", config.sections.boosts ? `On · ${plan.boosts.selected.length} selected` : "Off · selections retained");
   setText(root, "[data-preview='section-content']", config.sections.content ? "On · selected NPC Items included" : "Off · selected NPC Items ignored");
   setText(root, "[data-preview='section-otherActions']", summaries.otherActions);
+  for (const [tab,enabled] of Object.entries({statblock:config.sections.build||config.sections.foundation,traits:config.sections.boosts||config.sections.content,combat:config.sections.attacks||config.sections.otherActions})) {
+    const button=root.querySelector(`[data-apply-section="${tab}"]`);
+    if(button)button.disabled=!enabled;
+  }
 }
 
 function activateTab(root, name) {
@@ -580,7 +587,7 @@ function benchmarkStatus(value, target, tolerance, label) {
 }
 
 function buildForgePlan(config, actor) {
-  const { newNpc: _newNpc, ...forgeConfig } = config;
+  const { newNpc: identity, ...forgeConfig } = config;
   config = forgeConfig;
   const enteredExistingDpr = config.existingDpr;
   const existingEstimate = estimateExistingDpr(actor);
@@ -603,6 +610,7 @@ function buildForgePlan(config, actor) {
   // Keep the blank/automatic state in client defaults and profiles; the per-actor estimate is exposed separately on the plan.
   plan.config.existingDpr = enteredExistingDpr;
   plan.foundation = foundation;
+  plan.identity = identity;
   plan.boosts = selectBoosts(plan.config.boosts, { actor });
   plan.boosts.impact = calculateBoostImpact(plan.boosts.selected, { actorProfile, foundation, plan });
   return { actorProfile, effectiveProfile, foundation, plan };
@@ -697,6 +705,8 @@ function updatePreview(root, actor) {
   toggle(root, "[data-existing-dpr-field]", config.reserveExistingDpr);
   toggle(root, "[data-foundation-apply]", foundation.config.mode === "apply");
   toggle(root, "[data-casting-ability]", foundation.casting.enabled);
+  toggle(root,"[data-ac-custom]",foundation.config.acMode==="custom");
+  toggle(root,"[data-ac-equipment]",!["flat","preserve"].includes(foundation.config.acMode));
 
   setText(root, "[data-preview='baseline']", plan.stats.dpr);
   setText(root, "[data-preview='target']", plan.benchmarkTarget);
@@ -850,7 +860,7 @@ function updatePreview(root, actor) {
     }
     if (config.sections.content && !midiReady) {
       const midiItems = compendiumLibraryItems.filter((item) => config.selectedContent.includes(item.uuid) && contentItemRequiresMidi(item));
-      if (midiItems.length) previewWarnings.push(`These selected NPC features use Midi-QOL/DAE effects, which will remain inactive until both modules are enabled: ${midiItems.map((item) => item.name).join(", ")}.`);
+      if (midiItems.length) previewWarnings.push(`These selected NPC traits use Midi-QOL/DAE effects, which will remain inactive until both modules are enabled: ${midiItems.map((item) => item.name).join(", ")}.`);
     }
     if (config.sections.content) {
       const unbudgetedItems = compendiumLibraryItems.filter((item) => config.selectedContent.includes(item.uuid) && contentItemHasDamage(item));
@@ -947,7 +957,10 @@ function applyProfileToForm(form, config) {
     let path = element.name;
     if (path.startsWith("boosts.selection.")) path = path.replace("boosts.selection.", "boosts.selections.");
     if (path.startsWith("boosts.name.")) path = path.replace("boosts.name.", "boosts.names.");
-    const value = path === "content.items" ? flat.selectedContent : path === "sections.traits" ? flat["sections.boosts"] : flat[path];
+    const value = path === "content.items" ? flat.selectedContent :
+      path === "sections.traits" ? Boolean(flat["sections.boosts"]||flat["sections.content"]) :
+      path === "sections.statblock" ? Boolean(flat["sections.build"]||flat["sections.foundation"]) :
+      path === "sections.combat" ? Boolean(flat["sections.attacks"]||flat["sections.otherActions"]) : flat[path];
     if(element.name === "npcFields.present"){element.checked = config.npcFields !== null; continue;}
     if(element.name.startsWith("npcFields.") && !config.npcFields) continue;
     if (element.name === "customTraits") { element.value = JSON.stringify(config.customTraits ?? []); continue; }
@@ -958,6 +971,13 @@ function applyProfileToForm(form, config) {
     } else if (value !== undefined && !Array.isArray(value)) {
       element.value = value ?? "";
     }
+  }
+  const speciesPicker=form.querySelector("[data-new-species-picker]");
+  const speciesField=form.elements.namedItem("newNpc.species");
+  const type=form.elements.namedItem("newNpc.creatureType")?.value;
+  if(speciesPicker&&speciesField&&speciesField.value){
+    if(![...speciesPicker.options].some(o=>o.value===speciesField.value))speciesPicker.add(new Option(speciesField.value,speciesField.value));
+    speciesPicker.value=speciesField.value;speciesPicker.disabled=type!=="humanoid";
   }
   form.dataset.loadedProfile = JSON.stringify(config);
   form.dispatchEvent(new Event("mf-profile-loaded"));
@@ -994,6 +1014,8 @@ function attachListeners(_event, dialog, actor) {
     updatePreview(root, actor);
   };
   installStatblockControls(root, form, {preview, activate: name => activateTab(root,name), readConfig: () => parseForgeForm(form)});
+  const speciesPicker=root.querySelector("[data-new-species-picker]");
+  if(speciesPicker)speciesPicker.disabled=form.elements.namedItem("newNpc.creatureType")?.value!=="humanoid";
 
   for (const button of root.querySelectorAll("[data-apply-section]")) {
     button.addEventListener("click", async (event) => {
@@ -1003,6 +1025,7 @@ function attachListeners(_event, dialog, actor) {
       try {
         const result = await applyForgeSelection(form, actor, section);
         ui.notifications.info(`Monster Forge applied ${result.created.length} Item(s) and updated enabled fields for this tab on ${actor.name}.`);
+        refreshManagementState(root,actor);
       } catch (error) {
         console.error(`${MODULE_ID} | Failed to apply ${section}.`, error);
         ui.notifications.error(`Monster Forge: ${error.message}`);
@@ -1090,12 +1113,6 @@ function attachListeners(_event, dialog, actor) {
     preview();
   });
   form.addEventListener("change", (event) => {
-    if (event.target?.name === "sections.foundation" && event.target.checked) {
-      for (const name of ["foundation.manage.hp", "foundation.manage.ac", "foundation.manage.abilities", "foundation.manage.body"]) {
-        const input = form.elements.namedItem(name);
-        if (input) input.checked = true;
-      }
-    }
     if (event.target?.matches?.("[data-boost-item]") && event.target.checked) {
       const groupName = event.target.name;
       for (const sibling of form.querySelectorAll(`input[name="${CSS.escape(groupName)}"][data-boost-item]`)) {
@@ -1145,15 +1162,6 @@ function attachListeners(_event, dialog, actor) {
     }
     if (event.target?.name === "foundation.species" && form.elements.namedItem("newNpc.creatureType")?.value !== "humanoid") {
       event.target.value = form.elements.namedItem("newNpc.creatureType").value;
-    }
-    const quickSection = event.target?.dataset?.quickSection;
-    if (quickSection) {
-      const sectionInput = form.elements.namedItem(`sections.${quickSection}`);
-      if (sectionInput) sectionInput.checked = event.target.checked;
-    } else if (event.target?.name?.startsWith("sections.")) {
-      const section = event.target.name.slice("sections.".length);
-      const quickInput = root.querySelector(`[data-quick-section='${CSS.escape(section)}']`);
-      if (quickInput) quickInput.checked = event.target.checked;
     }
     const follow = form.elements.namedItem("followCrAttacks");
     const shouldSync = follow?.checked && ["cr", "secondaryEnabled", "secondaryMode", "splitPrimary", "followCrAttacks"].includes(event.target?.name);
@@ -1250,20 +1258,16 @@ function attachListeners(_event, dialog, actor) {
 
 async function applyForgeSelection(form, actor, onlySection = null) {
   const parsed = parseForgeForm(form);
-  const { plan } = buildForgePlan(parsed, actor);
-  plan.contentItems = await resolveSelectedContent(parsed.selectedContent);
   let applySections = parsed.sections;
   if (onlySection) {
-    if (onlySection === "traits") {
-      if (!parsed.sections.boosts) throw new Error("Turn on the Traits tab before applying it.");
-      applySections = Object.fromEntries(Object.keys(DEFAULTS.sections).map((section) => [
-        section, section === "boosts" || section === "content"
-      ]));
-    } else {
-      if (!parsed.sections[onlySection]) throw new Error(`Turn on the ${onlySection === "otherActions" ? "Other Actions" : onlySection} tab before applying it.`);
-      applySections = Object.fromEntries(Object.keys(DEFAULTS.sections).map((section) => [section, section === onlySection]));
-    }
+    const tabSections = {statblock:["build","foundation"],traits:["boosts","content"],combat:["attacks","otherActions"]}[onlySection]??[onlySection];
+    if(!tabSections.some(key=>parsed.sections[key]))throw new Error("Turn on this tab before applying it.");
+    applySections=Object.fromEntries(Object.keys(DEFAULTS.sections).map(key=>[key,tabSections.includes(key)&&parsed.sections[key]]));
   }
+  // A scoped Combat apply uses actual actor statistics unless Statblock is being applied too.
+  const {plan}=buildForgePlan({...parsed,sections:applySections},actor);
+  plan.config.sections=parsed.sections;
+  plan.contentItems=applySections.content?await resolveSelectedContent(parsed.selectedContent):[];
   await game.settings.set(MODULE_ID, "defaults", clientDefaultsFrom(plan.config));
   return applyPlan(actor, plan, { sections: applySections });
 }
@@ -1277,7 +1281,8 @@ export function reconcileLiveFoundation(actor, config) {
     if (value !== null && value !== "" && value !== undefined && Number.isFinite(Number(value)) && (prior == null || Number(value) !== Number(prior))) overrides[key] = Number(value);
   };
   record("hp",source.attributes?.hp?.max,previous?.final?.hp);
-  record("ac",source.attributes?.ac?.override ?? (previous ? null : actor.system?.attributes?.ac?.value),previous?.final?.ac);
+  if(config.foundation.acMode==="natural")record("ac",source.attributes?.ac?.flat,previous?.final?.ac);
+  else if(config.foundation.acMode==="flat")record("ac",source.attributes?.ac?.override ?? (previous ? null : actor.system?.attributes?.ac?.value),previous?.final?.ac);
   record("speed",source.attributes?.movement?.speeds?.walk,previous?.body?.speed);
   record("darkvision",source.attributes?.senses?.ranges?.darkvision,previous?.body?.darkvision);
   if (source.traits?.size && source.traits.size !== previous?.body?.size) overrides.size=source.traits.size;
@@ -1328,6 +1333,14 @@ export async function openForge(targetActor = null) {
       config.customTraits=[];
       config.selectedContent=[];
     }
+    const rawAc=(actor._source?.system??actor.system)?.attributes?.ac;
+    if(rawAc && ("calcs" in rawAc || "override" in rawAc)) {
+      config.foundation.acMode=nativeAcMode(rawAc);
+      if(config.foundation.acMode==="custom")config.foundation.acFormula=rawAc.formulas[0].formula;
+      else if(config.foundation.acMode==="preserve")config.foundation.acFormula="";
+    }
+    config.foundation.hpFormula=(actor._source?.system??actor.system)?.attributes?.hp?.formula??"";
+    config.foundation.acEquipment={armor:"",shield:""};
     reconcileLiveFoundation(actor, config);
     // Existing generated boosts are a migration aid for actors forged before
     // Monster Forge remembered client selections. Once the setting contains
@@ -1352,7 +1365,7 @@ export async function openForge(targetActor = null) {
       buttons: [
         {
           action: "apply-selected",
-          label: "Apply selected features",
+          label: "Apply selected tabs",
           icon: "fa-solid fa-check",
           default: true,
           callback: async (_event, button) => {
@@ -1362,10 +1375,10 @@ export async function openForge(targetActor = null) {
               if (result.created.length) actions.push(`added ${result.created.length} Item(s)`);
               if (result.actorUpdated) actions.push("updated enabled actor fields");
               if (result.replaced) actions.push(`replaced ${result.replaced} generated Item(s)`);
-              ui.notifications.info(`Monster Forge applied ${actions.join(" and ") || "the selected feature settings"} to ${actor.name}.`);
+              ui.notifications.info(`Monster Forge applied ${actions.join(" and ") || "the selected tab settings"} to ${actor.name}.`);
               return false;
             } catch (error) {
-              console.error(`${MODULE_ID} | Failed to apply selected features.`, error);
+              console.error(`${MODULE_ID} | Failed to apply selected tabs.`, error);
               ui.notifications.error(`Monster Forge: ${error.message}`);
               return false;
             }
@@ -1449,6 +1462,10 @@ export async function createNpcFromScratch() {
     config.foundation.overrides = structuredClone(DEFAULTS.foundation.overrides);
     config.foundation.manage = structuredClone(DEFAULTS.foundation.manage);
     config.foundation.hpPolicy = "full";
+    config.foundation.hpFormula = "";
+    config.foundation.acMode = "flat";
+    config.foundation.acFormula = "";
+    config.foundation.acEquipment = {armor:"",shield:""};
     config.sections = {...DEFAULTS.sections};
     config.customTraits = [];
     config.selectedContent = [];
@@ -1507,13 +1524,13 @@ export async function createNpcFromScratch() {
               created = await Actor.create(actorData);
               if (!created) throw new Error("Foundry did not create the NPC actor.");
               const { plan } = buildForgePlan(parsed, created);
-              const manualItems = await resolveSelectedContent(parsed.selectedContent);
-              const speciesItems = parsed.newNpc.addSpeciesTraits
+              const manualItems = parsed.sections.content ? await resolveSelectedContent(parsed.selectedContent) : [];
+              const speciesItems = parsed.sections.content && parsed.newNpc.addSpeciesTraits
                 ? await loadSpeciesTraitItems(parsed.newNpc.species)
                 : [];
               const seen = new Set(manualItems.map((item) => item.flags?.[MODULE_ID]?.sourceUuid));
               plan.contentItems = [...manualItems, ...speciesItems.filter((item) => !seen.has(item.flags?.[MODULE_ID]?.sourceUuid))];
-              plan.config.selectedContent = [...new Set(plan.contentItems.map(item=>item.flags?.[MODULE_ID]?.sourceUuid).filter(Boolean))];
+              if(parsed.sections.content)plan.config.selectedContent = [...new Set(plan.contentItems.map(item=>item.flags?.[MODULE_ID]?.sourceUuid).filter(Boolean))];
               await applyPlan(created, plan);
               await created.setFlag(MODULE_ID, "identity", {
                 creatureType,

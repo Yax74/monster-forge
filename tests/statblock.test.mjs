@@ -108,3 +108,57 @@ test("compact statblock summarizes drafted saves, expertise, senses and passive 
   assert.equal(summary.movementSummary,"Walk 30 ft, Climb (formula), Fly 40 ft, Hover");
   assert.equal(summary.abilityMods.str,4);
 });
+
+test("native AC modes clear flat override, use persisted 6.x calculation fields, and preserve native custom formulas",async()=>{
+  const {nativeAcMode,nativeAcUpdate,estimateNativeAc}=await import("../scripts/foundation.js");
+  const base=mergeDefaults({foundation:{acMode:"equipped",overrides:{ac:17,abilities:{dex:16}}}},"5");
+  const plan=buildFoundationPlan(base);
+  const armor={id:"mail",type:"equipment",system:{type:{value:"medium"},armor:{value:15,dex:2},equipped:true}};
+  const shield={id:"shield",type:"equipment",system:{type:{value:"shield"},armor:{value:2},equipped:true}};
+  assert.equal(estimateNativeAc(plan,{items:[armor,shield]}),19);
+  assert.deepEqual(nativeAcUpdate(plan),{"system.attributes.ac.override":null,"system.attributes.ac.calcs":["armored","unarmored"],"system.attributes.ac.formulas":[]});
+  const natural=buildFoundationPlan({...base,foundation:{...base.foundation,acMode:"natural"}});
+  assert.equal(nativeAcUpdate(natural)["system.attributes.ac.flat"],17);
+  assert.equal(estimateNativeAc(natural,{items:[armor,shield]}),19);
+  const custom=buildFoundationPlan({...base,foundation:{...base.foundation,acMode:"custom",acFormula:"12 + @abilities.dex.mod"}});
+  assert.equal(nativeAcUpdate(custom)["system.attributes.ac.formulas"][0].formula,"12 + @abilities.dex.mod");
+  assert.throws(()=>nativeAcUpdate(buildFoundationPlan({...base,foundation:{...base.foundation,acMode:"custom"}})),/custom AC formula/);
+  assert.deepEqual(nativeAcUpdate(buildFoundationPlan({...base,foundation:{...base.foundation,acMode:"preserve"}})),{});
+  assert.equal(nativeAcMode({override:17,calcs:["armored","unarmored"]}),"flat");
+  assert.equal(nativeAcMode({override:null,calcs:["armored","unarmored"]}),"equipped");
+  assert.equal(nativeAcMode({override:null,calcs:["natural"]}),"natural");
+  assert.equal(nativeAcMode({override:null,calcs:["natural"],formulas:[{formula:"20"}]}),"preserve");
+});
+
+test("identity, hit dice and equipment writes respect Statblock apply gating",async()=>{
+  const {buildEquipmentUpdates}=await import("../scripts/actor-service.js");
+  const config=mergeDefaults({foundation:{hpFormula:"8d8 + 16",acMode:"equipped",acEquipment:{armor:"plate",shield:"none"}}},"5");
+  const foundation=buildFoundationPlan(config);
+  const actor={system:{attributes:{hp:{max:10,value:10},ac:{override:15},movement:{speeds:{}},senses:{ranges:{}}}},items:[
+    {id:"mail",type:"equipment",system:{type:{value:"medium"},equipped:true}},
+    {id:"plate",type:"equipment",system:{type:{value:"heavy"},equipped:false}},
+    {id:"shield",type:"equipment",system:{type:{value:"shield"},equipped:true}}
+  ]};
+  const identity={name:"Test Captain",img:"portrait.webp",creatureType:"humanoid",species:"human"};
+  const update=buildFoundationActorUpdate(actor,foundation,config.sections,null,identity);
+  assert.equal(update.name,"Test Captain");
+  assert.equal(update["system.attributes.hp.formula"],"8d8 + 16");
+  assert.equal(update["system.attributes.ac.override"],null);
+  assert.deepEqual(buildEquipmentUpdates(actor,foundation,config.sections),[
+    {_id:"mail","system.equipped":false},{_id:"plate","system.equipped":true},{_id:"shield","system.equipped":false}
+  ]);
+  const disabled={...config.sections,build:false,foundation:false};
+  assert.deepEqual(buildFoundationActorUpdate(actor,foundation,disabled,null,identity),{});
+  assert.deepEqual(buildEquipmentUpdates(actor,foundation,disabled),[]);
+});
+
+test("retained Forge AC effects follow native AC mode, without rewriting unrelated effects",async()=>{
+  const {retainedAcEffectUpdates}=await import("../scripts/actor-service.js");
+  const item={id:"trait1",getFlag:(scope,key)=>({generated:true,kind:"custom-trait"}[key]),effects:[{id:"effect1",system:{changes:[{key:"system.attributes.ac.override",type:"add",value:"2"},{key:"system.attributes.hp.max",value:"5"}]}}]};
+  const updates=retainedAcEffectUpdates({items:[item]},{"system.attributes.ac.override":null});
+  assert.equal(updates.length,1);
+  assert.equal(updates[0].before[0].key,"system.attributes.ac.override");
+  assert.equal(updates[0].after[0].key,"system.attributes.ac.bonus");
+  assert.deepEqual(updates[0].after[1],updates[0].before[1]);
+  assert.deepEqual(retainedAcEffectUpdates({items:[item]},{"system.attributes.ac.override":null},["trait1"]),[]);
+});

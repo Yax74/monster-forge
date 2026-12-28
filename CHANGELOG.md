@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.0 — Contextual NPC sheet
+
+- Compact identity header with cogs for portrait/name, creature characteristics, CR, role and tier.
+- Statblock, Traits and Combat apply sliders; disabled tabs remain editable. DPR and generated action summaries live in Combat, selected traits and compendium imports in Traits.
+- Top-bar settings cog for build profiles, apply behaviour and GM compendium settings.
+- Contextual Settings and Traits popovers for ability scores and attributes, sharing the draft trait editor and relevant library boosts.
+- Native D&D5e 6.x flat, natural, equipped, unarmoured and custom AC calculations, selection of existing armour and shield Items, HP dice formula, and undo of equipment and generated AC effect changes.
+
 ## 2.0.1 — Compact statblock
 
 - Rebuilt core statistics as editable cards with large scores, separate compact step/reset controls, and separate attribute settings popovers.

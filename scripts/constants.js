@@ -1,6 +1,6 @@
 export const MODULE_ID = "monster-forge";
 export const MODULE_TITLE = "Monster Forge";
-export const MODULE_VERSION = "2.0.1";
+export const MODULE_VERSION = "2.1.0";
 
 /**
  * Baseline statistics from the published Forge of Foes monster statistics
@@ -405,6 +405,10 @@ export const DEFAULTS = Object.freeze({
     tier: "standard",
     castingAbility: "auto",
     hpPolicy: "ratio",
+    hpFormula: "",
+    acMode: "flat",
+    acFormula: "",
+    acEquipment: { armor: "", shield: "" },
     manage: {
       hp: true,
       ac: true,

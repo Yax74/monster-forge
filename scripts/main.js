@@ -64,7 +64,7 @@ Hooks.once("init", () => {
 
   game.settings.register(MODULE_ID, "contentPacks", {
     name: "Monster Forge NPC content compendiums",
-    hint: "Configured by the GM Setup tab. Linked Item compendiums can provide NPC actions, traits, species traits, boosts, and species profiles.",
+    hint: "Configured from the module settings cog. Linked Item compendiums can provide NPC actions, traits, species traits, boosts, and species profiles.",
     scope: "world",
     config: false,
     type: String,

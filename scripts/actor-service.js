@@ -1,3 +1,4 @@
+import { nativeAcUpdate } from "./foundation.js";
 import { buildCustomTraitItem, buildNpcFieldsUpdate, normalizeCustomTraits } from "./statblock.js";
 import { ABILITIES, DEFAULTS, MODULE_ID, MODULE_VERSION } from "./constants.js";
 import { buildMultiattackItem, buildOtherActionItem, buildTertiaryItem, buildWeaponItem } from "./item-builder.js";
@@ -168,7 +169,7 @@ export function getActorCombatProfile(actor) {
 }
 
 /** Build a version-aware D&D5e actor update without mutating the actor. */
-export function buildFoundationActorUpdate(actor, foundation, sections = DEFAULTS.sections, npcFields = null) {
+export function buildFoundationActorUpdate(actor, foundation, sections = DEFAULTS.sections, npcFields = null, identity = null) {
   if (!foundation || foundation.config.mode !== "apply") return {};
   const active = activeSections(sections);
   const update = {};
@@ -176,6 +177,14 @@ export function buildFoundationActorUpdate(actor, foundation, sections = DEFAULT
   if (active.build) update[crPath(actor)] = crToNumber(foundation.stats.cr);
 
   if (!active.foundation) return update;
+  if(identity) {
+    const name=String(identity.name??"").trim().slice(0,100);
+    if(name)update.name=name;
+    update.img=String(identity.img??"").trim()||"icons/svg/mystery-man.svg";
+    update["system.details.type.value"]=identity.creatureType;
+    update["system.details.type.subtype"]=identity.species;
+    update["flags."+MODULE_ID+".identity"]={creatureType:identity.creatureType,species:identity.species,addSpeciesTraits:!!identity.addSpeciesTraits};
+  }
 
   if (foundation.config.manage.hp) {
     const oldMax = Number(actor.system?.attributes?.hp?.max ?? actor.system?.attributes?.hp?.value) || 0;
@@ -183,15 +192,17 @@ export function buildFoundationActorUpdate(actor, foundation, sections = DEFAULT
     const nextMax = Math.max(1, Math.round(foundation.final.hp));
     const ratio = oldMax > 0 ? oldValue / oldMax : 1;
     update["system.attributes.hp.max"] = nextMax;
+    if(foundation.config.hpFormula!==undefined)update["system.attributes.hp.formula"]=foundation.config.hpFormula;
     update["system.attributes.hp.value"] = foundation.config.hpPolicy === "full"
       ? nextMax
       : Math.max(0, Math.min(nextMax, Math.round(nextMax * ratio)));
   }
 
   if (foundation.config.manage.ac) {
-    if (Object.hasOwn(actor.system?.attributes?.ac ?? {}, "override")) {
-      update["system.attributes.ac.override"] = foundation.final.ac;
-    } else {
+    if (Object.hasOwn(actor.system?.attributes?.ac ?? {}, "override") || Object.hasOwn(actor._source?.system?.attributes?.ac ?? {}, "override")) {
+      Object.assign(update,nativeAcUpdate(foundation));
+    } else if (foundation.config.acMode!=="preserve") {
+      // Compatibility with fixture/legacy source lacking modern AC fields.
       update["system.attributes.ac.calc"] = "natural";
       update["system.attributes.ac.flat"] = foundation.final.ac;
     }
@@ -334,6 +345,48 @@ async function restoreItems(actor, itemData) {
   }
 }
 
+export function buildEquipmentUpdates(actor, foundation, sections) {
+  if(!sections.foundation||foundation?.config.mode!=="apply"||!foundation.config.manage.ac||["flat","preserve"].includes(foundation.config.acMode))return [];
+  const result=[];
+  const items=Array.from(actor.items?.values?.()??actor.items??[]).filter(i=>i.type==="equipment");
+  for(const key of ["armor","shield"]){
+    const choice=foundation.config.acEquipment?.[key];
+    if(!choice)continue;
+    const matches=items.filter(i=>key==="shield"?i.system?.type?.value==="shield":["light","medium","heavy"].includes(i.system?.type?.value));
+    if(choice!=="none"&&!matches.some(i=>i.id===choice))throw new Error("The selected "+key+" is no longer on the NPC.");
+    for(const item of matches){const equipped=item.id===choice;if(Boolean(item.system?.equipped)!==equipped)result.push({_id:item.id,"system.equipped":equipped});}
+  }
+  return result;
+}
+
+// Forge-generated AC effects use the override path only in flat mode.
+// Repoint retained generated traits when the statblock switches calculation.
+export function retainedAcEffectUpdates(actor, foundationUpdate, excludedIds = []) {
+  if(!Object.hasOwn(foundationUpdate,"system.attributes.ac.override"))return [];
+  const useOverride=Number.isFinite(foundationUpdate["system.attributes.ac.override"]);
+  const target=useOverride?"system.attributes.ac.override":"system.attributes.ac.bonus";
+  const alternate=useOverride?"system.attributes.ac.bonus":"system.attributes.ac.override";
+  const updates=[];
+  for(const item of getGeneratedItems(actor)){
+    if(excludedIds.includes(item.id)||!["boost","custom-trait"].includes(item.getFlag?.(MODULE_ID,"kind")))continue;
+    const effects=Array.from(item.effects?.values?.()??item.effects??[]);
+    for(const effect of effects){
+      const changes=effect._source?.system?.changes??effect.system?.changes;
+      if(!Array.isArray(changes)||!changes.some(c=>c.key===alternate))continue;
+      updates.push({itemId:item.id,effectId:effect.id,before:clone(changes),after:clone(changes).map(c=>c.key===alternate?{...c,key:target}:c)});
+    }
+  }
+  return updates;
+}
+
+async function writeAcEffectUpdates(actor, records, field) {
+  for(const r of records){
+    const item=actor.items.get(r.itemId);
+    if(!item)continue;
+    await item.updateEmbeddedDocuments("ActiveEffect",[{_id:r.effectId,"system.changes":r[field]}]);
+  }
+}
+
 export async function applyPlan(actor, plan, options = {}) {
   assertWritableNpc(actor);
   const sections = activeSections(options.sections ?? plan.config.sections);
@@ -347,7 +400,10 @@ export async function applyPlan(actor, plan, options = {}) {
     ? actor.getFlag("world", "monsterForgeData") ?? null
     : null;
   const previousForgeConfig = actor.getFlag(MODULE_ID, "forgeConfig") ?? null;
-  const foundationUpdate = buildFoundationActorUpdate(actor, plan.foundation, sections, plan.config.npcFields);
+  const foundationUpdate = buildFoundationActorUpdate(actor, plan.foundation, sections, plan.config.npcFields, plan.identity);
+  const equipmentUpdates=buildEquipmentUpdates(actor,plan.foundation,sections);
+  const acEffectUpdates=retainedAcEffectUpdates(actor,foundationUpdate,priorItems.map(i=>i.id));
+  const previousEquipment=equipmentUpdates.map(u=>({_id:u._id,"system.equipped":!!actor.items.get(u._id)?.system?.equipped}));
   const includedBoosts = sections.boosts ? plan.boosts?.selected ?? [] : [];
   const includedContent = sections.content ? plan.contentItems ?? [] : [];
   const customTraits = sections.boosts ? normalizeCustomTraits(plan.config.customTraits) : [];
@@ -371,6 +427,8 @@ export async function applyPlan(actor, plan, options = {}) {
   let priorDeleted = false;
   let actorUpdated = false;
   let foundationFlagUpdated = false;
+  let equipmentUpdated=false;
+  let effectsAttempted=false;
 
   try {
     if (priorItems.length) {
@@ -405,7 +463,9 @@ export async function applyPlan(actor, plan, options = {}) {
         if (item) featureData.push(item);
       }
     }
-    const acOverride = Object.hasOwn(foundationUpdate, "system.attributes.ac.override") || Number.isFinite(actor._source?.system?.attributes?.ac?.override);
+    const acOverride = Object.hasOwn(foundationUpdate,"system.attributes.ac.override")
+      ? Number.isFinite(foundationUpdate["system.attributes.ac.override"])
+      : Number.isFinite(actor._source?.system?.attributes?.ac?.override);
     featureData.push(...includedBoosts.map((entry) => prepareBoostItemData(entry, { ...buildOptions, plan, acOverride })));
     featureData.push(...customTraits.map(trait=>buildCustomTraitItem(trait,{...buildOptions,acOverride})).filter(Boolean));
     featureData.push(...clone(includedContent));
@@ -415,6 +475,8 @@ export async function applyPlan(actor, plan, options = {}) {
       : [];
     createdIds.push(...features.map((item) => item.id));
 
+    if(equipmentUpdates.length){equipmentUpdated=true;await actor.updateEmbeddedDocuments("Item",equipmentUpdates);}
+    if(acEffectUpdates.length){effectsAttempted=true;await writeAcEffectUpdates(actor,acEffectUpdates,"after");}
     if (Object.keys(foundationUpdate).length) {
       await actor.update(foundationUpdate);
       actorUpdated = true;
@@ -437,6 +499,8 @@ export async function applyPlan(actor, plan, options = {}) {
       operation.previousFoundation = previousFoundation;
     }
     operation.previousForgeConfig = previousForgeConfig;
+    if(previousEquipment.length)operation.previousEquipment=previousEquipment;
+    if(acEffectUpdates.length)operation.previousAcEffects=acEffectUpdates;
     await actor.setFlag(MODULE_ID, LAST_OPERATION_FLAG, operation);
     if (previousLegacyOperation) {
       await actor.unsetFlag("world", "monsterForgeData").catch((error) => {
@@ -459,6 +523,8 @@ export async function applyPlan(actor, plan, options = {}) {
       await actor.deleteEmbeddedDocuments("Item", survivingCreatedIds).catch(() => {});
     }
     if (actorUpdated) await actor.update(restoreUpdate(previousActorValues)).catch(() => {});
+    if(equipmentUpdated)await actor.updateEmbeddedDocuments("Item",previousEquipment).catch(()=>{});
+    if(effectsAttempted)await writeAcEffectUpdates(actor,acEffectUpdates,"before").catch(()=>{});
     if (foundationFlagUpdated) await restoreFoundationFlag(actor, previousFoundation).catch(() => {});
     await restoreForgeConfig(actor, previousForgeConfig).catch(() => {});
     if (priorDeleted) await restoreItems(actor, priorData).catch(() => {});
@@ -476,6 +542,8 @@ export async function undoLastOperation(actor) {
   const restored = await restoreItems(actor, operation.previousItems ?? []);
   const actorRestore = restoreUpdate(operation.previousActorValues ?? {});
   if (Object.keys(actorRestore).length) await actor.update(actorRestore);
+  if(operation.previousEquipment?.length)await actor.updateEmbeddedDocuments("Item",operation.previousEquipment.filter(u=>actor.items.get(u._id)));
+  if(operation.previousAcEffects?.length)await writeAcEffectUpdates(actor,operation.previousAcEffects,"before");
   if (Object.hasOwn(operation, "previousFoundation")) {
     await restoreFoundationFlag(actor, operation.previousFoundation);
   }

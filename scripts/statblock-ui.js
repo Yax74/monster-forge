@@ -1,5 +1,5 @@
-import { ABILITIES, DEFAULTS } from "./constants.js";
-import { abilityModifier } from "./foundation.js";
+import { ABILITIES, DEFAULTS, ACTOR_SIZES, getSpeciesProfiles } from "./constants.js";
+import { abilityModifier, estimateNativeAc } from "./foundation.js";
 import { modifierRegistry, normalizeCustomTraits, customTraitDelta, traitModifierLabel, SKILLS, MOVEMENTS, SENSES, readNpcFields } from "./statblock.js";
 import { getBoostCatalog, recommendBoosts } from "./boosts.js";
 import { applyRecommendedAttacks } from "./engine.js";
@@ -35,15 +35,17 @@ export function installStatblockControls(root,form,{preview,activate,readConfig}
   const list=root.querySelector("[data-custom-traits-list]");
   let traits=[];
   const registry=modifierRegistry();
-  const publish=()=>{hidden.value=JSON.stringify(traits);preview();};
+  const publish=()=>{hidden.value=JSON.stringify(traits);preview();if(popupTraitList&&popupTraitList.contains(document.activeElement))renderTraitCards(list);};
   const select=(entries,value,change)=>{
     const field=node("select");for(const [v,label] of entries){const opt=node("option",null,label);opt.value=v;opt.selected=String(v)===String(value);field.append(opt);}
     field.addEventListener("change",()=>change(field.value));return field;
   };
-  function drawTraits(){
-    list.replaceChildren();
-    if(!traits.length)list.append(node("p","mf-help","No custom modifiers. Add one here or use the bolt beside a statistic."));
-    traits.forEach((trait,i)=>{
+  let popupTraitList, popupTargets=[];
+  function renderTraitCards(destination, targets=null){
+    destination.replaceChildren();
+    const included=traits.map((trait,index)=>({trait,index})).filter(({trait})=>!targets||trait.modifiers.some(m=>targets.includes(m.target)));
+    if(!included.length)destination.append(node("p","mf-help","No matching custom traits."));
+    included.forEach(({trait,index:i})=>{
       const card=node("div","mf-custom-trait-card");
       const head=node("div","mf-inline");
       const name=node("input");name.type="text";name.value=trait.name;name.maxLength=80;name.placeholder="Trait name";name.setAttribute("aria-label","Trait name");
@@ -70,15 +72,18 @@ export function installStatblockControls(root,form,{preview,activate,readConfig}
         row.append(button("trash","Remove modifier",()=>{trait.modifiers.splice(j,1);drawTraits();publish();}));card.append(row);
       });
       const add=button("plus","Add another modifier",()=>{trait.modifiers.push({target:"initiative",operation:"add",value:1});drawTraits();publish();});add.append(node("span",null," Add modifier"));card.append(add);
-      list.append(card);
+      destination.append(card);
     });
   }
+  function drawTraits(){renderTraitCards(list);if(popupTraitList)renderTraitCards(popupTraitList,popupTargets);}
+
   function reload(){try{traits=JSON.parse(hidden.value||"[]");}catch{traits=[];}if(!Array.isArray(traits))traits=[];drawTraits();}
-  function addTrait(target="initiative") {
+  function addTrait(target="initiative",contextual=false) {
     const def=registry[target]??registry.initiative;
     traits.push({id:globalThis.foundry?.utils?.randomID?.()??String(Date.now()),name:def.label,modifiers:[{target:registry[target]?target:"initiative",operation:def.ops[0],value:def.kind==="set"?Object.keys(def.choices)[0]??"":1}]});
-    const toggle=form.elements.namedItem("sections.traits");if(toggle)toggle.checked=true;
-    drawTraits();publish();activate("boosts");list.lastElementChild?.querySelector("input")?.focus();
+    drawTraits();publish();
+    if(contextual){popupTraitList?.lastElementChild?.querySelector("input")?.focus();}
+    else{activate("boosts");list.lastElementChild?.querySelector("input")?.focus();}
   }
   reload();
   for(const el of root.querySelectorAll("[data-add-custom-trait]"))el.addEventListener("click",()=>addTrait());
@@ -86,52 +91,109 @@ export function installStatblockControls(root,form,{preview,activate,readConfig}
   const popover=node("div","mf-attribute-popover");
   popover.setAttribute("popover","auto");
   popover.setAttribute("role","dialog");
-  popover.setAttribute("aria-label","Attribute settings");
-  form.append(popover);
-  root.querySelector(".mf-tabs")?.addEventListener("click",()=>{if(popover.matches(":popover-open"))popover.hidePopover();});
-  form.addEventListener("mf-profile-loaded",()=>{if(popover.matches(":popover-open"))popover.hidePopover();});
-  function openAttributeSettings(input,anchor,target,label){
-    if(popover.matches(":popover-open"))popover.hidePopover();
-    popover.replaceChildren();
+  const bank=root.querySelector("[data-popup-bank]");
+  root.querySelector(".monster-forge").append(popover);
+  let mounted=null, currentAnchor=null;
+  const closePopup=()=>{if(popover.matches(":popover-open"))popover.hidePopover();};
+  function restoreFields(){if(mounted){bank.append(mounted);mounted=null;}popupTraitList=null;popupTargets=[];}
+  popover.addEventListener("toggle",()=>{if(!popover.matches(":popover-open")){restoreFields();currentAnchor?.focus({preventScroll:true});}});
+  root.querySelector(".mf-tabs")?.addEventListener("click",closePopup);
+  for(const action of ["undo","remove","delete-profile"])root.querySelector('[data-action="'+action+'"]')?.addEventListener("click",closePopup);
+  form.addEventListener("mf-profile-loaded",closePopup);
+  const labels={module:"Module settings",identity:"Identity",characteristics:"Creature characteristics",cr:"Challenge rating",role:"Combat role",tier:"Creature tier",hp:"Hit points",ac:"Armour class",movement:"Movement",senses:"Senses",saves:"Saving throws",skills:"Skills",initiative:"Initiative",defences:"Damage, conditions & languages",legres:"Legendary resistance"};
+  const groupTargets=key=>Object.keys(registry).filter(target=>{
+    if(key==="movement")return target.startsWith("movement.");
+    if(key==="senses")return target.startsWith("sense.")||target==="passive.prc";
+    if(key==="saves")return target==="save"||target.startsWith("save.")||target.startsWith("saveProf.");
+    if(key==="skills")return target.startsWith("skill.")||target.startsWith("skillProf.")||target.startsWith("passive.")||target==="check"||target==="check.mode";
+    if(key==="defences")return target.startsWith("trait.");
+    if(key.startsWith("ability.")){const ability=key.split(".")[1];return target===key||target==="saveProf."+ability||target.startsWith("save."+ability)||target.startsWith("check."+ability);}
+    return target===key||target.startsWith(key+".");
+  });
+  function proxyControl(destination,original,labelText){
+    if(!original)return;
+    const row=node("label","mf-attribute-option"+(original.type==="checkbox"?" mf-popup-checkbox":""));
+    const proxy=original.cloneNode(true);
+    proxy.removeAttribute("name");proxy.removeAttribute("id");proxy.removeAttribute("required");proxy.hidden=false;
+    if(original.type==="checkbox"){proxy.checked=original.checked;row.append(proxy,node("span",null,labelText));}
+    else {proxy.value=original.value;row.append(node("span",null,labelText),proxy);}
+    // The canonical named field stays in the form, including when the popover closes.
+    proxy.addEventListener("change",()=>{
+      if(original.type==="checkbox")original.checked=proxy.checked;else original.value=proxy.value;
+      original.dispatchEvent(new Event("change",{bubbles:true}));
+    });
+    destination.append(row);
+  }
+  function openPopup(key,anchor,input=null){
+    closePopup();restoreFields();popover.replaceChildren();currentAnchor=anchor;
+    const title=labels[key]??registry[key]?.label??key;
+    popover.setAttribute("aria-label",title+" settings");
+    popover.classList.toggle("mf-popover-wide",["module","skills","defences","movement","senses","saves"].includes(key));
     const header=node("div","mf-attribute-popover-heading");
-    header.append(node("strong",null,label+" settings"),button("xmark","Close settings",()=>popover.hidePopover()));
-    popover.append(header);
-    if(input.dataset.recommended!=null)
-      popover.append(node("p","mf-attribute-status","Recommended: "+input.dataset.recommended+" · "+(input.value===""?"Automatic":"Manual override")));
-    const name=input.name;
-    const group=name.startsWith("foundation.overrides.abilities.")?"abilities":name.endsWith(".speed")?"body":name.split(".").at(-1);
-    const managed=form.elements.namedItem("foundation.manage."+group);
-    // The real named field remains in the form so profile loading and section-scoped
-    // apply continue to work; each popover is a live proxy for the existing setting.
-    function proxyControl(original,labelText){
-      if(!original)return;
-      const row=node("label","mf-attribute-option");
-      const proxy=original.cloneNode(true);
-      proxy.removeAttribute("name");proxy.removeAttribute("id");
-      if(original.type==="checkbox"){proxy.checked=original.checked;row.append(proxy,node("span",null,labelText));}
-      else {proxy.value=original.value;row.append(node("span",null,labelText),proxy);}
-      proxy.addEventListener("change",()=>{if(original.type==="checkbox")original.checked=proxy.checked;else original.value=proxy.value;original.dispatchEvent(new Event("change",{bubbles:true}));});
-      popover.append(row);
-    }
-    if(form.elements.namedItem("foundation.mode")?.value==="apply"){
-      const groupLabel={hp:"Apply hit points",ac:"Apply armour class",body:"Apply size, speed & vision",abilities:"Apply all ability scores"}[group];
-      if(groupLabel)proxyControl(managed,groupLabel);
-      if(group==="hp")proxyControl(form.elements.namedItem("foundation.hpPolicy"),"Current HP after apply");
-    }
-    const selected=traits.flatMap(t=>t.modifiers.filter(m=>m.target===target||m.target.startsWith(target+".")).map(m=>t.name+" · "+traitModifierLabel(m)));
-    for(const line of selected)popover.append(node("small","mf-attribute-status",line));
-    if(target){
-      const add=button("bolt","Add modifier trait",()=>{popover.hidePopover();addTrait(target);});
-      add.append(node("span",null,"Add modifier trait"));popover.append(add);
-      if(selected.length){
-        const edit=button("pencil","Edit modifier traits",()=>{popover.hidePopover();activate("boosts");});
-        edit.append(node("span",null,"Edit existing modifiers"));popover.append(edit);
+    header.append(node("strong",null,title),button("xmark","Close settings",closePopup));popover.append(header);
+    const body=node("div","mf-popup-settings");
+    const traitTargets=groupTargets(key);
+    if(traitTargets.length){
+      const tabs=node("div","mf-popup-tabs");
+      const settingsButton=button("gear","Settings",()=>switchPanel(false));settingsButton.append(node("span",null,"Settings"));
+      const traitsButton=button("bolt","Traits",()=>switchPanel(true));traitsButton.append(node("span",null,"Traits"));
+      tabs.append(settingsButton,traitsButton);popover.append(tabs);
+      const traitPanel=node("div","mf-popup-traits");
+      traitPanel.hidden=true;
+      function switchPanel(showTraits){
+        body.hidden=showTraits;traitPanel.hidden=!showTraits;
+        settingsButton.classList.toggle("is-active",!showTraits);traitsButton.classList.toggle("is-active",showTraits);
+        settingsButton.setAttribute("aria-pressed",String(!showTraits));traitsButton.setAttribute("aria-pressed",String(showTraits));if(popover.matches(":popover-open"))positionPopover(anchor);
       }
+      const targetChoice=select(traitTargets.map(t=>[t,registry[t].label]),key==="movement"?"movement.walk":traitTargets[0],()=>{});
+      targetChoice.setAttribute("aria-label","Modifier property");
+      const add=button("plus","Add modifier trait",()=>addTrait(targetChoice.value,true));add.append(node("span",null,"Add trait"));
+      const row=node("div","mf-popup-add-trait");row.append(targetChoice,add);traitPanel.append(row);
+      popupTraitList=node("div","mf-popup-trait-list");popupTargets=traitTargets;traitPanel.append(popupTraitList);
+      renderTraitCards(popupTraitList,popupTargets);
+      const matchingBoosts=getBoostCatalog().entries.filter(entry=>entry.effect?.some(effect=>traitTargets.some(t=>registry[t].path===effect.key||t==="movement.walk"&&effect.key==="system.attributes.movement.walk")));
+      if(matchingBoosts.length){
+        traitPanel.append(node("strong",null,"Related library traits"));
+        for(const entry of matchingBoosts){
+          const field=[...form.querySelectorAll("[data-boost-item]")].find(el=>el.value===entry.id);if(!field)continue;
+          const label=node("label","mf-attribute-option mf-popup-checkbox"),check=node("input");check.type="checkbox";check.checked=field.checked;
+          check.addEventListener("change",()=>{field.checked=check.checked;field.dispatchEvent(new Event("change",{bubbles:true}));for(const el of traitPanel.querySelectorAll("[data-related-boost]"))el.checked=[...form.querySelectorAll("[data-boost-item]")].some(f=>f.value===el.dataset.relatedBoost&&f.checked);});
+          check.dataset.relatedBoost=entry.id;label.append(check,node("span",null,entry.displayName??entry.name));traitPanel.append(label);
+        }
+      }
+      const browse=button("book","Browse trait library",()=>{closePopup();activate("boosts");});browse.append(node("span",null,"Browse trait library"));traitPanel.append(browse);
+      popover.append(body,traitPanel);switchPanel(false);
+    }else popover.append(body);
+    if(!input&&key==="movement")input=form.elements.namedItem("foundation.overrides.speed");
+    if(input){
+      if(input.dataset.recommended!=null)body.append(node("p","mf-attribute-status","Recommended: "+input.dataset.recommended+" · "+(input.value===""?"Automatic":"Manual override")));
+      if(key!=="ac")proxyControl(body,input,key==="movement"?"Walking speed":key==="ac"?"Base AC":title);
+    }
+    const group=key.startsWith("ability.")?"abilities":key==="movement"||key==="senses"||key==="characteristics"?"body":key;
+    const groupLabel={hp:"Apply hit points",ac:"Apply armour class",body:"Apply size, speed & vision",abilities:"Apply all ability scores"}[group];
+    if(groupLabel)proxyControl(body,form.elements.namedItem("foundation.manage."+group),groupLabel);
+    if(group==="hp")proxyControl(body,form.elements.namedItem("foundation.hpPolicy"),"Current HP after apply");
+    const fields=bank?.querySelector('[data-attribute-fields="'+CSS.escape(key)+'"]');
+    if(fields){mounted=fields;body.append(fields);}
+    if(key==="ac"){
+      // Selecting a calculation is a live draft change; show the base edit when appropriate.
+      const mode=form.elements.namedItem("foundation.acMode"),base=form.elements.namedItem("foundation.overrides.ac");
+      const sync=()=>{let row=body.querySelector("[data-ac-base-proxy]");if(!row){row=node("div");row.dataset.acBaseProxy="";body.append(row);}row.replaceChildren();if(["flat","natural"].includes(mode.value))proxyControl(row,base,mode.value==="natural"?"Natural armour base":"Flat AC");};
+      sync();mode.addEventListener("change",sync,{signal:popupAbort.signal});
     }
     popover.showPopover();
+    positionPopover(anchor);
+  }
+  let popupAbort=new AbortController();
+  function positionPopover(anchor){
     const rect=anchor.getBoundingClientRect(),width=popover.offsetWidth,height=popover.offsetHeight;
     popover.style.left=Math.max(8,Math.min(rect.left+rect.width/2-width/2,window.innerWidth-width-8))+"px";
-    popover.style.top=Math.max(8,rect.bottom+height+8<=window.innerHeight?rect.bottom+6:rect.top-height-6)+"px";
+    popover.style.top=Math.max(8,Math.min(window.innerHeight-height-8,rect.bottom+height+8<=window.innerHeight?rect.bottom+6:rect.top-height-6))+"px";
+  }
+  function launchPopup(key,anchor,input=null){popupAbort.abort();popupAbort=new AbortController();openPopup(key,anchor,input);}
+  for(const trigger of root.querySelectorAll("[data-popup-open]")){
+    trigger.setAttribute("aria-haspopup","dialog");
+    trigger.addEventListener("click",()=>launchPopup(trigger.dataset.popupOpen,trigger));
   }
   for(const input of form.querySelectorAll("input[type=number][name],input[data-step-number][name]")){
     const name=input.name;
@@ -160,7 +222,13 @@ export function installStatblockControls(root,form,{preview,activate,readConfig}
     }
     (vital?wrap:controlBar).append(increase);
     const reset=button("rotate-left",auto?"Reset "+fieldLabel+" to recommendation":"Restore default "+fieldLabel,()=>{
-      if(auto)input.value="";
+      if(auto){
+        input.value="";
+        if(name==="foundation.overrides.ac"){
+          const acMode=form.elements.namedItem("foundation.acMode");
+          if(acMode&&!["flat","natural"].includes(acMode.value))acMode.value="flat";
+        }
+      }
       else if(["primary.count","secondary.count"].includes(name)){
         const recommended=applyRecommendedAttacks(readConfig());
         // This is the same recommendation for both profiles. Restore follow-CR after input listener.
@@ -173,22 +241,19 @@ export function installStatblockControls(root,form,{preview,activate,readConfig}
     if(vital){reset.classList.add("mf-recommended-button");reset.append(node("span",null,"Recommended"));}
     controlBar.append(reset);
     const target=traitForField(name);
-    if(target){
-      const trait=button("bolt","Add a modifier trait for "+registry[target].label,()=>addTrait(target));
-      if(controls){
-        const gear=button("gear",fieldLabel+" settings",event=>openAttributeSettings(input,event.currentTarget,target,fieldLabel));
-        gear.setAttribute("aria-haspopup","dialog");
-        gear.classList.add("mf-attribute-gear");
-        if(vital)card.append(gear);else controlBar.append(gear);
-      }else wrap.append(trait);
+    if(target&&controls){
+      const key=target==="movement.walk"?"movement":target;
+      const gear=button("gear",fieldLabel+" settings",event=>launchPopup(key,event.currentTarget,input));
+      gear.setAttribute("aria-haspopup","dialog");gear.classList.add("mf-attribute-gear");
+      card.append(gear);
+      if(name==="foundation.overrides.ac"){
+        const computed=node("span","mf-native-ac-value");computed.dataset.nativeAcValue="";computed.hidden=true;wrap.insertBefore(computed,input);
+      }
     }
-  }
-  for(const field of form.querySelectorAll("select[name^='npcFields.'],input[type=checkbox][name^='npcFields.saveProficiencies.']")){
-    const target=traitForField(field.name);
-    if(target)field.parentElement.append(button("bolt","Add a modifier trait for "+registry[target].label,()=>addTrait(target)));
   }
   root.querySelector("[data-pick-portrait]")?.addEventListener("click",()=>{
     const field=form.elements.namedItem("newNpc.img");
+    closePopup();
     const Picker=globalThis.foundry?.applications?.apps?.FilePicker?.implementation??globalThis.FilePicker;
     if(Picker)new Picker({type:"image",current:field.value,callback:value=>{field.value=value;preview();}}).browse();
   });
@@ -205,7 +270,7 @@ export function installStatblockControls(root,form,{preview,activate,readConfig}
         const matching=[...form.querySelectorAll("input[name='content.items']")].find(el=>el.value===item.uuid);
         if(matching)matching.checked=true;
         else addImportedItem(root,item.uuid,item.name);
-        form.elements.namedItem("sections.traits").checked=true;preview();
+        preview();
       }catch(error){ui.notifications.warn("Cannot import this Item: "+error.message);}
     });
   }
@@ -227,7 +292,7 @@ export function installStatblockControls(root,form,{preview,activate,readConfig}
   function addImportedItem(root,uuid,name){
     const row=node("div","mf-sheet-item");row.dataset.importedUuid=uuid;
     const input=node("input");input.type="checkbox";input.name="content.items";input.value=uuid;input.checked=true;input.hidden=true;
-    row.append(input,node("span",null,name),button("trash","Remove imported item",()=>{row.remove();preview();}));
+    row.append(input,node("span",null,name),button("trash","Remove imported trait",()=>{row.remove();preview();}));
     root.querySelector("[data-sheet-imported-items]").append(row);return row;
   }
   return {addTrait};
@@ -338,6 +403,26 @@ export function updateStatblockView(root,form,config,foundation,plan,activate,ac
   const init=stats.abilityMods.dex+(Number.isFinite(initBase)?initBase:0)+customTraitDelta(traits,"initiative",0)+(config.sections.boosts?plan.boosts.impact?.initiative??0:0);
   text(root,"[data-sheet-initiative]",Number.isFinite(initBase)?"Total "+signed(init):"Formula-based");
   const name=form.elements.namedItem("newNpc.name");if(name)text(root,"[data-sheet-name]",name.value||"New Creature");
+  const species=config.newNpc.species||foundation.config.species;
+  const speciesLabel=getSpeciesProfiles()[species]?.label??species;
+  const creatureType=String(config.newNpc.creatureType||"humanoid");
+  const creatureLabel=creatureType[0].toUpperCase()+creatureType.slice(1);
+  const size=ACTOR_SIZES[foundation.body.size]??"Medium";
+  text(root,"[data-sheet-characteristics]",size+" "+creatureLabel+(speciesLabel.toLowerCase()===creatureType.toLowerCase()?"":" · "+speciesLabel));
+  text(root,"[data-sheet-cr]","CR "+foundation.stats.cr);
+  text(root,"[data-sheet-role]",foundation.role.label);
+  text(root,"[data-sheet-tier]",foundation.tier.label);
+  const defences=Object.entries(fields.traits??{}).flatMap(([key,v])=>{const values=[...(v.values??[]),v.custom].filter(Boolean);return values.length?[( {dr:"Resist",di:"Immune",dv:"Vulnerable",ci:"Conditions",languages:"Languages"}[key]??key)+": "+values.join(", ")]:[];});
+  text(root,"[data-sheet-defences]",defences.join(" · ")||"None specified");
+  const acInput=form.elements.namedItem("foundation.overrides.ac"),acCard=acInput?.closest(".mf-stat-card"),acMode=foundation.config.acMode;
+  if(acCard){
+    const computed=estimateNativeAc(foundation,actor);
+    const dynamic=acMode!=="flat";
+    const display=acCard.querySelector("[data-native-ac-value]");display.hidden=!dynamic;display.textContent=computed??"—";
+    acInput.hidden=dynamic;
+    for(const b of acCard.querySelectorAll(".mf-card-stepper button"))b.disabled=dynamic&&acMode!=="natural";
+    acCard.querySelector(".mf-card-controls button")?.classList.toggle("is-calculated",dynamic);
+  }
   const img=root.querySelector("[data-sheet-portrait]");if(img){const value=form.elements.namedItem("newNpc.img")?.value||"icons/svg/mystery-man.svg";if(img.getAttribute("src")!==value)img.src=value;}
   const list=root.querySelector("[data-sheet-feature-list]");
   list?.replaceChildren();
@@ -355,19 +440,19 @@ export function updateStatblockView(root,form,config,foundation,plan,activate,ac
     };
     const buttons=[];
     if(index>=0){const prev=button("minus","Lower rank",()=>changeTo(rankOptions[index-1]?.id));prev.disabled=index===0;const next=button("plus","Higher rank",()=>changeTo(rankOptions[index+1]?.id));next.disabled=index===rankOptions.length-1;buttons.push(prev,next);const recommended=recommendBoosts({role:foundation.config.role,tier:foundation.config.tier}).find(id=>rankOptions.some(entry=>entry.id===id));if(recommended)buttons.push(button("rotate-left","Use recommended rank",()=>changeTo(recommended)));}
-    buttons.push(button("trash","Remove feature",()=>changeTo(null)));
+    buttons.push(button("trash","Remove trait",()=>changeTo(null)));
     addFeature(item.displayName??item.name,item.summary??item.automation??"Boost",buttons);
   }
   for(const checkbox of form.querySelectorAll("input[name='content.items']:checked")){
     if(checkbox.closest("[data-imported-uuid]"))continue;
     const label=checkbox.closest("[data-content-entry]")?.querySelector("strong")?.textContent??checkbox.value;
-    addFeature(label,"Compendium feature",[button("trash","Remove feature",()=>{checkbox.checked=false;form.dispatchEvent(new Event("change",{bubbles:true}));})]);
+    addFeature(label,"Compendium trait",[button("trash","Remove trait",()=>{checkbox.checked=false;form.dispatchEvent(new Event("change",{bubbles:true}));})]);
   }
-  for(const trait of config.customTraits??[])addFeature(trait.name,"Native · "+trait.modifiers.map(traitModifierLabel).join(" · "),[button("pencil","Edit custom trait",()=>activate("boosts"))]);
+
   if(!list?.childElementCount)list?.append(node("p","mf-help","No selected traits. Add from the library or create a modifier trait."));
   const actions=root.querySelector("[data-sheet-action-list]");actions?.replaceChildren();
-  const row=(label,description,edit=true)=>{
-    const item=node("div","mf-sheet-item");const body=node("div");body.append(node("strong",null,label),node("small",null,description));item.append(body);if(edit)item.append(button("pencil","Edit combat",()=>activate("combat")));actions?.append(item);
+  const row=(label,description)=>{
+    const item=node("div","mf-sheet-item");const body=node("div");body.append(node("strong",null,label),node("small",null,description));item.append(body);actions?.append(item);
   };
   if(config.sections.attacks){
     if(plan.totalAttacks>1)row("Multiattack",plan.totalAttacks+" attacks");
@@ -379,7 +464,7 @@ export function updateStatblockView(root,form,config,foundation,plan,activate,ac
   const estimate=expectedDamageEstimate(plan,traits);
   text(root,"[data-sheet-expected-dpr]",estimate.average+" / round · "+estimate.threeRound+" / 3 rounds");
   for(const key of ["hp","ac"]){
-    const input=form.elements.namedItem("foundation.overrides."+key);const base=foundation.final[key];const delta=customTraitDelta(traits,key,base)+(key==="ac"&&config.sections.boosts?(plan.boosts.impact?.ac??0):0);
+    const input=form.elements.namedItem("foundation.overrides."+key);const base=key==="ac"?(estimateNativeAc(foundation,actor)??foundation.final.ac):foundation.final[key];const delta=customTraitDelta(traits,key,base)+(key==="ac"&&config.sections.boosts?(plan.boosts.impact?.ac??0):0);
     if(input&&delta){input.title+=" · With custom traits "+(base+delta);}
     const wrap=input?.closest(".mf-stepper");
     if(wrap){let badge=wrap.parentElement.querySelector("[data-modifier-total]");if(!badge){badge=node("small","mf-modifier-total");badge.dataset.modifierTotal="";wrap.after(badge);}badge.textContent=delta?"With selected traits "+(base+delta):"";badge.hidden=!delta;}
