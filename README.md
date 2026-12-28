@@ -14,49 +14,20 @@ Enable **Monster Forge** in the world's Manage Modules screen.
 
 ## Compatibility
 
-| Foundry | D&D5e | Support |
-|---|---|---|
-| 13 | 5.1.x–5.3.x | Supported |
-| 14 | 5.3.x–6.0.x | Supported |
-
-D&D5e 6.x itself requires Foundry V14. Monster Forge uses the attack/save activity shape shared by the supported D&D5e versions: attack range is `melee` or `ranged`, while classification is `weapon` or `spell`.
+Monster Forge 2.x targets Foundry V14 and D&D5e 6.x (schema checked against 6.0.5). Installations remaining on V13 should stay on the 1.x release series. Midi-QOL and DAE remain optional; existing automated Items can be dragged from installed compendiums including Cauldron of Plentiful Resources. Advanced CAT automation and spellcasting construction are deferred.
 
 ## Use
 
-1. Click the single Monster Forge token control. With one NPC selected it opens that actor; with no token selected it starts a new creature. More than one selected token prompts you to choose one. You can also open Monster Forge from an NPC sheet or use `game.monsterForge.open()`.
-2. For an existing NPC, click the hammer in Token Controls, use the NPC sheet header control, or press **Alt+M**.
-3. For a new creature, set its identity on the **Identity** tab. Use **Build**, **Foundation**, **Traits**, **Attacks**, and **Other Actions**; review the budget and generated fields on **Review**. GMs also have a **GM setup** tab.
-4. Use each tab's top switch to include or preserve that section. The **Apply to NPC** button in a tab applies only that tab; the footer's **Apply selected features** applies all tabs switched on. Build choices remain available as planning inputs even when CR writing is off.
-5. Choose CR, combat role, creature tier, and species. Spell-led roles also expose an Intelligence, Wisdom, or Charisma selector. Choose **Preview only** if no build or foundation actor fields should be written.
-6. Review the live suggested/final ability scores and enter only the overrides you want to lock. Role and build changes recalculate every blank score immediately.
-7. On **Traits**, select categorized NPC-only action, trait, species-trait, and boost Items. On **Attacks**, set the main Multiattack routine. **Other Actions** allocates percentages of the same FoF DPR target to an alternative Action, Bonus Action, Reaction, Legendary Action, and 2014 Lair Action; dice adjust to the allocation. Set whether each resolves as automatic damage, a save, or an attack roll, and configure cooldown and area assumptions.
-8. Apply one tab or the enabled sections together. Reopening an NPC forged with Monster Forge restores its saved build, attacks, action profiles, and compendium picks. **Undo last** restores the previous actor fields, generated Items, and forge setup.
+1. Select an NPC and invoke the hammer (or Alt+M), or clear selection and invoke it to create a draft. No Actor is created until **Create & Forge NPC** is pressed.
+2. On **Statblock**, choose CR, role, tier, and species. Recommended HP, AC, speeds, senses, ability scores and damage benchmarks update automatically. Type a value or use +/- to lock it; reset clears the override and follows recommendations again. Initiative and secondary movement/sense fields retain existing base formulas, which can be edited directly.
+3. Configure saves, skills, additional movement and senses, resistances, vulnerabilities, immunities, languages, and legendary resistance. The separate additional-statistics checkbox controls writing these fields. Existing actor source values, rather than Active Effect-modified values, are loaded. An externally edited finite numeric core attribute becomes a manual override on reopen.
+4. **Features** contains the existing compendium library and custom modifier editor. Use the bolt next to a stat to create a named Feature Item with one or more native transferable Active Effects. Choose a supported property and operation; custom traits and boost selections are part of the reversible operation. Drag any accessible Item onto the Statblock's feature area to copy its activities and effects. Existing Items are not deleted by replacement.
+5. **Combat** configures Multiattack, attack count, damage dice overrides, riders, and the optional action categories with their shared budget. **Review** shows details and warnings. The compact live budget shows the on-hit benchmark and an illustrative expected generated damage estimate across three rounds, anchored at 65% reference hit rate and accounting for selected custom attack/damage modifiers and cooldown averages. It does not simulate every imported or boost effect, existing Item, critical hit, or conditional interaction.
+6. Use each existing-NPC section's Apply button or Apply selected features. Undo restores previous actor fields and generated Items. For a new draft, the footer creates the Actor and applies enabled sections together. Profiles retain build settings and selected features.
 
-The new NPC workflow collects name, creature type, species/lineage, and an optional image path before creating an actor. Humanoids can select a species such as Human, Dwarf, Elf, Orc, Drow, Duergar, Deep Gnome, or Gemling. Any non-humanoid type locks species to that creature type. Species traits can be auto-added; the default is configurable in GM setup and can be changed for each new creature. Orc is canonical; legacy Half-Orc data maps to Orc.
+Native passive modifiers include ability scores, HP/AC, movement, senses, initiative, weapon/spell attack/damage bonuses, saving throws and skill bonuses/modes/proficiencies, resistances/immunities and language grants. The registry only exposes supported operations. Flat attack accuracy bypasses the native attack-roll bonus in D&D5e 6; use actor-derived mode for attack modifier traits. Imported effects/activities remain subject to their originating automation's module requirements.
 
-The **Traits** tab combines compendium-backed boosts with reusable NPC-only Actions, Traits, and Species Traits. The bundled **Monster Forge NPC Content** Item compendium includes blank templates, starter species traits and profiles, and 59 categorized boost Items. Open **GM setup** to link any Item compendiums from this world and set the default species-trait toggle. Tag library Items under `flags.monster-forge.library`: use `kind: "action"`, `"trait"`, or `"species-trait"` for selectable NPC features; species traits also need a `species` array such as `["orc"]`. Use `kind: "boost"` with category/group metadata and a boost definition to add a selectable boost. Species Profile Items use `kind: "species-profile"`, a unique `speciesKey`, and `profile` data with `label`, `size`, `speed`, `darkvision`, and optional editable `abilities`. Copy the blank templates into a user compendium before editing; the bundled pack is read-only. Selected NPC feature Items preserve activities and effects and are covered by replace and undo. Non-damaging options and defensive features stay in Traits.
-
-The dialog can save named client-side build profiles for reuse on another NPC. **Quick build view** hides Foundation and Traits while leaving their switch settings intact. Custom attacks expose editable reach or normal/long range. When an actor has existing offensive items, **Reserve existing item damage** estimates one use of each item per round and subtracts that amount from the generated attack budget; adjust the estimate for Multiattack, recharge, or limited-use features.
-
-With Build enabled, Foundation apply mode writes the selected CR. HP, AC, ability scores, and body data are independently gated by the Foundation tab and its field controls. HP can preserve the actor's current health percentage or be set to full. Preview-only mode still uses the selected role/tier DPR benchmark for generated attacks, but it does not change the actor's statistics. An attacks-only run can use the selected CR budget and the actor's current ability scores/proficiency without writing foundation data.
-
-The console API is also available:
-
-```js
-game.monsterForge.open();
-game.monsterForge.undo();
-game.monsterForge.removeGenerated();
-game.monsterForge.getFoundation();
-game.monsterForge.getBoostCatalog();
-```
-
-## Built-in boosts
-
-The bundled Monster Forge Item compendium supplies 59 boost choices organized under **Initiative**, **Movement**, **Defence**, **Saving Throws**, **Recovery**, **Weapon Accuracy**, **Spellcasting**, and **Leadership**. Each pull-down is an exclusive family: choosing another rank replaces the earlier rank instead of allowing accidental stacking. Stable internal IDs keep custom names separate from replacement and migration logic.
-
-Selected boosts are generated directly as D&D5e feat items. Straight numerical bonuses use transferable, version-aware Active Effects; actions, reactions, healing, recharge features, and recovery use native activities and item uses where practical. Conditional features keep complete rule text and a manual fallback. Midi-QOL and DAE can enhance supported advantage effects but are never required to read or use the feature.
-
-Boosts apply after the FoF foundation and may intentionally move the finished actor beyond its benchmark. The Review tab shows safely calculable before/after changes and calls out recovery or action-economy additions. Reopening an actor restores Monster Forge's generated boost selections and custom names. Older generated compendium boosts are mapped by stable known names where safe; unmapped saved UUIDs produce a migration warning and are never silently substituted.
+The bundled **Monster Forge NPC Content** compendium still provides 59 boosts plus tagged species traits and content. User compendiums may be linked in GM Setup; tags and behaviour from 1.x remain supported. No new feature templates are introduced in 2.0.
 
 ## What changed from the macro
 
@@ -67,13 +38,13 @@ Boosts apply after the FoF foundation and may intentionally move the finished ac
 - Gives spell-led roles a configurable mental ability and includes Intelligence-, Wisdom-, and Charisma-based spell-attack presets.
 - Treats Minion, Standard, Elite, and Boss as a separate layer from combat role.
 - Loads categorized boost definitions from the bundled Item compendium and selected user compendiums, with search, recommendations, custom names, migration handling, and live impact review.
-- Saves and restores named full-build profiles across actors, and offers a compact Quick build view.
-- Supports editable reach and normal/long range on custom attacks.
+- Saves and restores named full-build profiles across actors.
+- Supports editable reach, normal/long range and manual base-dice overrides on custom attacks.
 - Can reserve an estimate of existing actor attack damage from the generated DPR budget, with an editable value and explicit assumptions.
 - Supports 2024 humanoid species profiles, including Orc, Drow, Duergar, Deep Gnome, and Gemling, plus creature-type profiles for non-humanoids.
 - Reads species from Wraeclast NPC Generator actors when available without treating narrative data as mechanical statistics.
 - Applies actor statistics and generated items as one rollback-safe operation, with a one-step undo for both.
-- Uses On/Off switches in the Build, Foundation, Traits, Attacks, and Other Actions tabs. Each tab can be applied on its own; the footer applies all enabled tabs together, and Replace/Undo are scoped to the sections being applied.
+- Uses On/Off switches for CR, Foundation, Features, Attacks, and Other Actions. Each tab can be applied on its own; the footer applies all enabled tabs together, and Replace/Undo are scoped to the sections being applied.
 - Adds a shared FoF damage budget for the main Multiattack routine and optional actions, bonus actions, reactions, legendary actions, and 2014 lair actions, with native D&D5e activities for attacks, saves, areas, recharge, and rest uses.
 - Uses the published *Forge of Foes* total DPR, proficient ability bonus, and AC/DC values for every CR from 0 to 30.
 - Recalculates damage from total DPR whenever the attack count changes; it never multiplies the table's rounded per-attack examples.
@@ -96,7 +67,7 @@ Boosts apply after the FoF foundation and may intentionally move the finished ac
 
 ## Rules limits
 
-Monster Forge is a transparent **starting-stat and attack-budgeting** tool, not a complete CR calculator. Review shows deltas against the selected *Forge of Foes* row; it does not derive a new CR. Role, tier, species tendencies, ability arrays, and boosts are Monster Forge or campaign recommendations. Generated attacks assume they hit, and save-based damage uses the selected full/half-on-save setting; the module does not model attack hit chance. Optional actions share the target by percentage. Cooldown frequencies are planning estimates; displayed recharge, rest limits, legendary point costs, and lair timing remain native item rules. Area output uses the target count you set. Selected compendium Items with damage are not automatically folded into the budget; the Review tab flags them. Minion and Boss tier multipliers do not solve all encounter action-economy issues.
+Monster Forge is a transparent **starting-stat and attack-budgeting** tool, not a complete CR calculator. Review shows deltas against the selected *Forge of Foes* row; it does not derive a new CR. Role, tier, species tendencies, ability arrays, and boosts are Monster Forge or campaign recommendations. Generated attacks assume they hit, and save-based damage uses the selected full/half-on-save setting; the underlying allocation does not model attack hit chance; the separately labelled expected-DPR preview does. Optional actions share the target by percentage. Cooldown frequencies are planning estimates; displayed recharge, rest limits, legendary point costs, and lair timing remain native item rules. Area output uses the target count you set. Selected compendium Items with damage are not automatically folded into the budget; the Review tab flags them. Minion and Boss tier multipliers do not solve all encounter action-economy issues.
 
 On-hit riders include the standard D&D conditions other than Exhaustion, whose level-based rules need a different effect model, plus **Burning**. Each rider creates a native Save activity and effect. In **Midi-QOL** mode, the attack triggers the save for hit targets and applies the effect after a failed save. Burning's fire dice and tick timing are configurable; Midi-QOL/DAE can automate the ongoing damage and repeat save, while manual mode leaves it under GM control.
 

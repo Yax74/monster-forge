@@ -1019,3 +1019,56 @@
 .monster-forge .mf-other-action > summary { align-items: center; cursor: pointer; display: flex; justify-content: space-between; }
 .monster-forge .mf-other-action .mf-grid { margin-top: 0.65rem; }
 .monster-forge .mf-other-action-preview { color: var(--mf-ui-muted, #777); font-size: 0.85em; margin: 0.5rem 0 0; }
+
+/* V14 sheet-style draft. Theme colours are inherited from the application. */
+.monster-forge .mf-statblock,
+.monster-forge .mf-combat-stack { display: grid; gap: .65rem; min-width: 0; }
+.monster-forge .mf-identity-fields { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: .85rem; align-items: center; }
+.monster-forge .mf-identity-fields img { border-radius: 6px; object-fit: cover; aspect-ratio: 3/4; width: 84px; height: 112px; border: 1px solid var(--color-border-light-tertiary); }
+.monster-forge .mf-existing-identity { padding: .65rem; }
+.monster-forge .mf-existing-identity h3, .monster-forge .mf-existing-identity p { margin: 0; }
+.monster-forge .mf-inline { display: flex; gap: .3rem; align-items: center; min-width: 0; }
+.monster-forge .mf-inline > input { flex: 1; min-width: 0; }
+.monster-forge .mf-inline > button { flex: 0 0 auto; }
+.monster-forge .mf-live-budget { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)) minmax(0,2fr); gap: .4rem; padding: .45rem; border: 1px solid var(--color-border-light-tertiary); border-radius: 6px; }
+.monster-forge .mf-live-budget > div { display: grid; gap: .1rem; padding: .25rem .55rem; border-inline-start: 2px solid var(--mf-accent); min-width: 0; }
+.monster-forge .mf-live-budget strong { font-size: 1rem; font-variant-numeric: tabular-nums; }
+.monster-forge .mf-live-budget small { font-size: .7rem; line-height: 1.25; }
+.monster-forge .mf-stat-vitals { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: .55rem; margin: .65rem 0; }
+.monster-forge .mf-stat-vitals > label { border: 1px solid var(--color-border-light-tertiary); border-radius: 6px; padding: .5rem; min-width: 0; text-align: center; display:grid; gap:.35rem; font-weight:600; }
+.monster-forge .mf-stat-vitals input { font-size: 1.15rem; font-weight: 600; text-align:center; }
+.monster-forge .mf-stat-vitals input::placeholder, .monster-forge .mf-ability-grid input::placeholder { opacity: .85; color: var(--color-text-primary); }
+.monster-forge .mf-stepper { display: flex; width:100%; gap:2px; align-items:center; min-width:0; }
+.monster-forge .mf-stepper input { flex: 1 1 2rem; width: 100%; min-width:0; text-align:center; padding:0 .15rem; appearance:textfield; }
+.monster-forge .mf-stepper input::-webkit-outer-spin-button, .monster-forge .mf-stepper input::-webkit-inner-spin-button { -webkit-appearance:none; margin:0; }
+.monster-forge .mf-stepper.is-overridden input { border-color: var(--mf-accent); }
+.monster-forge .mf-icon-button { flex:0 0 auto; width:auto; min-width:1.5rem; height:1.6rem; padding:0 .2rem; line-height:1; font-size:.72rem; display:inline-flex; align-items:center; justify-content:center; gap:.25rem; margin:0; }
+.monster-forge .mf-icon-button:disabled { opacity:.4; }
+.monster-forge .mf-modifier-total { font-size:.72rem; color:var(--color-text-secondary); }
+.monster-forge .mf-ability-grid { grid-template-columns:repeat(6,minmax(0,1fr)); }
+.monster-forge .mf-ability-grid label { min-width:0; display:grid; gap:.25rem; padding:.3rem; }
+.monster-forge .mf-sheet-group { margin:.7rem 0; border-top:1px solid var(--color-border-light-tertiary); padding-top:.6rem; }
+.monster-forge .mf-sheet-group h4 { margin:0 0 .4rem; font-size:.85rem; }
+.monster-forge .mf-sheet-saves { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:.3rem; }
+.monster-forge .mf-sheet-saves label { display:flex; align-items:center; flex-wrap:wrap; gap:.3rem; font-size:.75rem; }
+.monster-forge .mf-sheet-details { padding:.5rem 0; border-top:1px solid var(--color-border-light-tertiary); margin:.45rem 0; }
+.monster-forge .mf-sheet-details summary { font-weight:600; cursor:pointer; padding:.15rem 0; }
+.monster-forge .mf-sheet-details summary small { font-weight:400; margin-inline-start:.4rem; }
+.monster-forge .mf-sheet-details[open] > div { margin-top:.6rem; }
+.monster-forge .mf-sheet-traits select { width:100%; min-height:4.7rem; }
+.monster-forge .mf-sheet-list .mf-section-heading { flex-wrap:wrap; }
+.monster-forge .mf-sheet-list .mf-section-heading h3 { margin-inline-end:auto; }
+.monster-forge .mf-sheet-item { display:flex; gap:.5rem; align-items:center; padding:.45rem .1rem; border-block-end:1px solid var(--color-border-light-tertiary); min-width:0; }
+.monster-forge .mf-sheet-item > div, .monster-forge .mf-sheet-item > span { flex:1; min-width:0; overflow-wrap:anywhere; }
+.monster-forge .mf-sheet-item small { display:block; font-size:.72rem; line-height:1.3; }
+.monster-forge .mf-custom-traits { border:1px solid var(--color-border-light-tertiary); border-radius:6px; margin:.6rem 0; padding:.55rem; }
+.monster-forge .mf-custom-trait-card { display:grid; gap:.4rem; padding:.5rem; margin:.4rem 0; border:1px solid var(--color-border-light-tertiary); border-radius:5px; }
+.monster-forge .mf-modifier-row { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) auto; gap:.35rem; align-items:center; }
+.monster-forge .mf-modifier-row > * { min-width:0; }
+.monster-forge .mf-field-policy { margin:.6rem 0; font-size:.75rem; }
+@media(max-width: 900px) {
+  .monster-forge .mf-stat-vitals, .monster-forge .mf-ability-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .monster-forge .mf-sheet-saves { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .monster-forge .mf-live-budget { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+.monster-forge .mf-live-budget { position:sticky; top:0; z-index:3; background:var(--mf-ui-panel,var(--color-bg,#eee)); }

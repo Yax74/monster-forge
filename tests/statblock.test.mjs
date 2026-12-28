@@ -1,0 +1,97 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildCustomTraitItem, buildNpcFieldsUpdate, normalizeCustomTraits, readNpcFields, customTraitDelta, modifierRegistry } from "../scripts/statblock.js";
+import { expectedDamageEstimate } from "../scripts/statblock-ui.js";
+import { buildDamagePlan, mergeDefaults } from "../scripts/engine.js";
+import { buildFoundationPlan } from "../scripts/foundation.js";
+import { buildFoundationActorUpdate, applyPlan, undoLastOperation } from "../scripts/actor-service.js";
+import { reconcileLiveFoundation } from "../scripts/app.js";
+const traits=[{id:"trait",name:"Veteran",modifiers:[{target:"initiative",operation:"add",value:2},{target:"attack.mwak",operation:"add",value:1},{target:"ac",operation:"add",value:2},{target:"save.wis.mode",operation:"advantage",value:999}]}];
+
+test("custom trait registry validates targets and emits native 6.x changes",()=>{
+  const normalized=normalizeCustomTraits([...traits,{name:"Bad",modifiers:[{target:"__proto__",operation:"add",value:99},{target:"hp",operation:"arbitrary",value:9}]}]);
+  assert.equal(normalized.length,1);
+  const data=buildCustomTraitItem(normalized[0],{idFactory:()=>"id",setId:"set",acOverride:true});
+  assert.equal(data.flags["monster-forge"].kind,"custom-trait");
+  assert.equal(data.effects[0].transfer,true);
+  const changes=data.effects[0].system.changes;
+  assert.deepEqual(changes.map(c=>[c.key,c.type,c.value]),[
+    ["system.attributes.init.roll.bonus","add","2"],
+    ["system.rolls.attack.mwak.bonus","add","1"],
+    ["system.attributes.ac.override","add","2"],
+    ["system.abilities.wis.save.roll.mode","add","1"]
+  ]);
+  assert.equal(customTraitDelta(normalized,"ac",17),2);
+  assert.equal(buildCustomTraitItem(traits[0],{idFactory:()=>"id",setId:"set"}).effects[0].system.changes[2].key,"system.attributes.ac.bonus");
+  assert.ok(Object.keys(modifierRegistry()).length>50);
+});
+test("read and write extra statblock fields using raw source, preserving existing speed formula",()=>{
+  const actor={_source:{system:{attributes:{movement:{speeds:{fly:"@abilities.dex.value + 20"},hover:true},senses:{ranges:{truesight:30}},init:{roll:{bonus:"2"}}},abilities:{str:{proficient:1}},skills:{ath:{value:2}},resources:{legres:{max:3,spent:2}},traits:{dr:{value:["fire"],custom:"silver"},languages:{value:["common"]}}}},system:{attributes:{init:{roll:{bonus:"5"}}}}};
+  const fields=readNpcFields(actor);
+  assert.equal(fields.initiative,"2");
+  assert.equal(fields.skills.ath,2);
+  fields.legendaryResistance=1;
+  const update=buildNpcFieldsUpdate(actor,fields);
+  assert.equal(update["system.attributes.movement.speeds.fly"],"@abilities.dex.value + 20");
+  assert.equal(update["system.attributes.senses.ranges.truesight"],30);
+  assert.equal(update["system.abilities.str.proficient"],1);
+  assert.equal(update["system.skills.ath.value"],2);
+  assert.equal(update["system.resources.legres.spent"],1);
+  assert.deepEqual(update["system.traits.dr.value"],["fire"]);
+});
+test("foundation section gating also gates additional actor fields",()=>{
+  const config=mergeDefaults({}, "5");
+  const foundation=buildFoundationPlan(config);
+  const actor={system:{attributes:{hp:{max:10,value:10},ac:{override:null},movement:{speeds:{}},senses:{ranges:{}}}}};
+  const fields={initiative:"3"};
+  assert.equal(buildFoundationActorUpdate(actor,foundation,config.sections,fields)["system.attributes.init.roll.bonus"],"3");
+  assert.equal(buildFoundationActorUpdate(actor,foundation,{...config.sections,foundation:false},fields)["system.attributes.init.roll.bonus"],undefined);
+});
+test("damage dice overrides retain a fixed count until reset and increase output without rebudget",()=>{
+  const config=mergeDefaults({}, "5");
+  const base=buildDamagePlan(config,{str:3,prof:3});
+  const edited=buildDamagePlan({...config,primary:{...config.primary,diceOverride:base.primary.dice.baseDice+2}},{str:3,prof:3});
+  assert.equal(edited.primary.dice.baseDice,base.primary.dice.baseDice+2);
+  assert.ok(edited.generatedAchieved>base.generatedAchieved);
+  const reset=buildDamagePlan({...config,primary:{...config.primary,diceOverride:""}},{str:3,prof:3});
+  assert.equal(reset.primary.dice.baseDice,base.primary.dice.baseDice);
+  const withBonus={...config,otherActions:{...config.otherActions,bonus:{...config.otherActions.bonus,enabled:true,share:20,diceOverride:7}}};
+  assert.equal(buildDamagePlan(withBonus,{str:3,prof:3}).otherActions.bonus.dice,7);
+});
+test("three-round reference damage includes custom attack modifiers only with actor-derived numeric attacks",()=>{
+  const config=mergeDefaults({accuracyMode:"actor"},"5");
+  const plan=buildDamagePlan(config,{str:3,prof:3});
+  plan.foundation=buildFoundationPlan(config);
+  const baseline=expectedDamageEstimate(plan,[]);
+  const boosted=expectedDamageEstimate(plan,traits);
+  assert.ok(boosted.average>baseline.average);
+  const flat=buildDamagePlan({...config,accuracyMode:"cr"},{str:3,prof:3});
+  flat.foundation=plan.foundation;
+  assert.equal(expectedDamageEstimate(flat,traits).average,expectedDamageEstimate(flat,[]).average);
+});
+test("reopening preserves user-changed raw attributes but keeps unchanged automatic values",()=>{
+  const config=mergeDefaults({}, "5");
+  const baseline=buildFoundationPlan(config);
+  const actor={_source:{system:{attributes:{hp:{max:baseline.final.hp+5},ac:{override:baseline.final.ac}},abilities:Object.fromEntries(Object.entries(baseline.abilities).map(([k,v])=>[k,{value:v}]))}},getFlag:()=>({final:baseline.final,abilities:baseline.abilities,body:baseline.body})};
+  reconcileLiveFoundation(actor,config);
+  assert.equal(config.foundation.overrides.hp,baseline.final.hp+5);
+  assert.equal(config.foundation.overrides.ac,"");
+  assert.equal(config.foundation.overrides.abilities.str,"");
+});
+test("custom traits participate in section-scoped replacement and undo",async()=>{
+  let n=0;
+  globalThis.foundry={utils:{randomID:()=>String(++n),deepClone:structuredClone}};
+  class Items extends Map{filter(fn){return [...this.values()].filter(fn);}}
+  const wrap=data=>({id:data._id,name:data.name,toObject:()=>structuredClone(data),getFlag:(scope,key)=>data.flags?.[scope]?.[key]});
+  const actor={name:"NPC",type:"npc",isOwner:true,system:{},items:new Items(),flags:{},getFlag(scope,key){return this.flags[scope]?.[key]},async setFlag(scope,key,value){(this.flags[scope]??={})[key]=structuredClone(value)},async unsetFlag(scope,key){delete this.flags[scope]?.[key]},async createEmbeddedDocuments(type,items,options={}){return items.map(item=>{const raw={...structuredClone(item),_id:options.keepId&&item._id?item._id:String(++n)};const doc=wrap(raw);this.items.set(doc.id,doc);return doc;})},async deleteEmbeddedDocuments(type,ids){ids.forEach(id=>this.items.delete(id));}};
+  actor.items.set("unrelated",wrap({_id:"unrelated",name:"Unrelated",flags:{}}));
+  const sections={build:false,foundation:false,attacks:false,otherActions:false,boosts:true,content:true};
+  const plan=buildDamagePlan({sections,customTraits:traits},{});
+  await applyPlan(actor,plan);
+  assert.equal([...actor.items.values()].filter(i=>i.getFlag("monster-forge","kind")==="custom-trait").length,1);
+  await applyPlan(actor,plan);
+  assert.equal(actor.items.size,2);
+  await undoLastOperation(actor);
+  assert.equal(actor.items.size,2);
+  assert.ok(actor.items.has("unrelated"));
+});

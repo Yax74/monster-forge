@@ -1,11 +1,11 @@
 {
   "id": "monster-forge",
   "title": "Monster Forge",
-  "description": "A reversible D&D5e NPC forge with from-scratch NPC creation, a reusable feature library, linked compendiums, Midi-QOL rider automation, and Forge of Foes foundations.",
-  "version": "1.16.1",
+  "description": "V14 D&D5e NPC statblock builder with live Forge of Foes budgets, custom passive modifiers, compendium features, and Midi-QOL support.",
+  "version": "2.0.0",
   "url": "https://github.com/Yax74/monster-forge",
   "manifest": "https://github.com/Yax74/monster-forge/releases/latest/download/module.json",
-  "download": "https://github.com/Yax74/monster-forge/releases/download/v1.16.1/monster-forge.zip",
+  "download": "https://github.com/Yax74/monster-forge/releases/download/v2.0.0/monster-forge.zip",
   "authors": [
     {
       "name": "Yax74",
@@ -13,8 +13,9 @@
     }
   ],
   "compatibility": {
-    "minimum": "13",
-    "verified": "14"
+    "minimum": "14",
+    "verified": "14",
+    "maximum": "14"
   },
   "relationships": {
     "systems": [
@@ -22,7 +23,7 @@
         "id": "dnd5e",
         "type": "system",
         "compatibility": {
-          "minimum": "5.1.0",
+          "minimum": "6.0.0",
           "verified": "6.0.5"
         }
       }
