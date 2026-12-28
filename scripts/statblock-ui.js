@@ -1,7 +1,7 @@
 import { ABILITIES, DEFAULTS, ACTOR_SIZES, getSpeciesProfiles } from "./constants.js";
 import { abilityModifier, estimateNativeAc, averageHpFormula } from "./foundation.js";
-import { modifierRegistry, normalizeCustomTraits, customTraitDelta, traitModifierLabel, SKILLS, MOVEMENTS, SENSES, readNpcFields, traitOptions, projectItemModifiers } from "./statblock.js";
-import { getBoostCatalog, recommendBoosts } from "./boosts.js";
+import { modifierRegistry, normalizeCustomTraits, customTraitDelta, traitModifierLabel, SKILLS, MOVEMENTS, SENSES, readNpcFields, traitOptions, projectItemModifiers, DYNAMIC_BONUSES, resolveTraitValue, resolveDynamicTraits, customTraitSection } from "./statblock.js";
+import { getBoostCatalog, recommendBoosts, boostSection } from "./boosts.js";
 import { applyRecommendedAttacks } from "./engine.js";
 
 const node = (tag, cls, text) => {const element=document.createElement(tag); if(cls)element.className=cls;if(text!=null)element.textContent=text;return element;};
@@ -39,18 +39,18 @@ function traitForField(name) {
 
 export function installStatblockControls(root,form,{preview,activate,readConfig}) {
   const hidden=form.elements.namedItem("customTraits");
-  const list=root.querySelector("[data-custom-traits-list]");
+
   let traits=[];
   const registry=modifierRegistry();
-  const publish=()=>{hidden.value=JSON.stringify(traits);preview();if(popupTraitList&&popupTraitList.contains(document.activeElement))renderTraitCards(list);};
+  const publish=()=>{hidden.value=JSON.stringify(traits);preview();};
   const select=(entries,value,change)=>{
     const field=node("select");for(const [v,label] of entries){const opt=node("option",null,label);opt.value=v;opt.selected=String(v)===String(value);field.append(opt);}
     field.addEventListener("change",()=>change(field.value));return field;
   };
-  let popupTraitList, popupTargets=[];
-  function renderTraitCards(destination, targets=null){
+  let popupTraitList, popupTargets=[], editingId=null;
+  function renderTraitCards(destination, targets=null, id=null){
     destination.replaceChildren();
-    const included=traits.map((trait,index)=>({trait,index})).filter(({trait})=>!targets||trait.modifiers.some(m=>targets.includes(m.target)));
+    const included=traits.map((trait,index)=>({trait,index})).filter(({trait})=>(!id||trait.id===id)&&(!targets||trait.modifiers.some(m=>targets.includes(m.target))));
     if(!included.length)destination.append(node("p","mf-help","No matching custom traits."));
     included.forEach(({trait,index:i})=>{
       const card=node("div","mf-custom-trait-card");
@@ -69,39 +69,58 @@ export function installStatblockControls(root,form,{preview,activate,readConfig}
         let value;
         if(def.kind==="set")value=select(Object.entries(def.choices),mod.value,v=>{mod.value=v;publish();});
         else if(def.kind==="mode")value=node("span","mf-help","Native roll mode");
-        else {value=node("input");value.type="number";value.min="-1000";value.max="1000";value.step="0.5";value.value=mod.value;value.addEventListener("input",()=>{mod.value=value.value;publish();});}
-        value.setAttribute("aria-label","Modifier value");
-        if(def.kind==="number"){
-          const stepper=node("div","mf-stepper");
-          const increment=delta=>{mod.value=Math.max(-1000,Math.min(1000,(Number(value.value)||0)+delta));value.value=mod.value;publish();};
-          stepper.append(button("minus","Reduce modifier",()=>increment(-1)),value,button("plus","Increase modifier",()=>increment(1)));
-          row.append(target,op,stepper);
-        }else row.append(target,op,value);
+        else {
+          const valueBox=node("div","mf-modifier-value");
+          const isDynamic=Object.hasOwn(DYNAMIC_BONUSES,mod.value);
+          if(def.formula){
+            const source=select([["fixed","Fixed bonus"],...Object.entries(DYNAMIC_BONUSES)],isDynamic?mod.value:"fixed",v=>{
+              mod.value=v==="fixed"?1:v;drawTraits();publish();
+            });
+            source.setAttribute("aria-label","Bonus source");valueBox.append(source);
+          }
+          if(!isDynamic){
+            const number=node("input");number.type="number";number.min="-1000";number.max="1000";number.step="0.5";number.value=mod.value;number.setAttribute("aria-label","Modifier value");
+            number.addEventListener("input",()=>{mod.value=number.value;publish();});
+            const stepper=node("div","mf-stepper");
+            const increment=delta=>{mod.value=Math.max(-1000,Math.min(1000,(Number(number.value)||0)+delta));number.value=mod.value;publish();};
+            stepper.append(button("minus","Reduce modifier",()=>increment(-1)),number,button("plus","Increase modifier",()=>increment(1)));
+            valueBox.append(stepper);
+          }
+          value=valueBox;
+        }
+        if(def.kind!=="number")value.setAttribute("aria-label","Modifier value");
+        row.append(target,op,value);
         row.append(button("trash","Remove modifier",()=>{trait.modifiers.splice(j,1);drawTraits();publish();}));card.append(row);
       });
-      const add=button("plus","Add another modifier",()=>{trait.modifiers.push({target:"initiative",operation:"add",value:1});drawTraits();publish();});add.append(node("span",null," Add modifier"));card.append(add);
+      const add=button("plus","Add another modifier",()=>{trait.modifiers.push({target:customTraitSection(trait)==="spellcasting"?"spellDc":"initiative",operation:"add",value:1});drawTraits();publish();});add.append(node("span",null," Add modifier"));card.append(add);
       destination.append(card);
     });
   }
-  function drawTraits(){renderTraitCards(list);if(popupTraitList)renderTraitCards(popupTraitList,popupTargets);}
+  function drawTraits(){if(popupTraitList)renderTraitCards(popupTraitList,popupTargets,editingId);}
 
   function reload(){try{traits=JSON.parse(hidden.value||"[]");}catch{traits=[];}if(!Array.isArray(traits))traits=[];drawTraits();}
   function addTrait(target="initiative",contextual=false) {
     const def=registry[target]??registry.initiative;
-    traits.push({id:globalThis.foundry?.utils?.randomID?.()??String(Date.now()),name:def.label,modifiers:[{target:registry[target]?target:"initiative",operation:def.ops[0],value:def.kind==="set"?Object.keys(def.choices)[0]??"":1}]});
+    const trait={id:globalThis.foundry?.utils?.randomID?.()??String(Date.now()),name:def.label,modifiers:[{target:registry[target]?target:"initiative",operation:def.ops[0],value:def.kind==="set"?Object.keys(def.choices)[0]??"":1}]};
+    traits.push(trait);
     drawTraits();publish();
     if(contextual){popupTraitList?.lastElementChild?.querySelector("input")?.focus();}
-    else{activate("boosts");list.lastElementChild?.querySelector("input")?.focus();}
+    return trait.id;
   }
   reload();
-  for(const el of root.querySelectorAll("[data-add-custom-trait]"))el.addEventListener("click",()=>addTrait());
+  for(const el of root.querySelectorAll("[data-add-custom-trait]"))el.addEventListener("click",()=>{
+    const id=addTrait(el.dataset.addCustomTrait||"initiative");openTraitEditor(id,el);
+  });
+  form.addEventListener("mf-edit-trait",event=>openTraitEditor(event.detail.id,event.detail.anchor));
+  form.addEventListener("mf-edit-boost",event=>openBoostEditor(event.detail.item,event.detail.anchor));
+  form.addEventListener("mf-remove-trait",event=>{traits=traits.filter(trait=>trait.id!==event.detail);drawTraits();publish();});
   for(const el of root.querySelectorAll("[data-jump-tab]"))el.addEventListener("click",()=>activate(el.dataset.jumpTab));
   const popover=node("div","mf-attribute-popover");
   popover.setAttribute("popover","auto");
   popover.setAttribute("role","dialog");
   const bank=root.querySelector("[data-popup-bank]");
   root.querySelector(".monster-forge").append(popover);
-  let mounted=null, currentAnchor=null;
+  let mounted=null, currentAnchor=null, anchorRect=null;
   const reposition=()=>{if(currentAnchor&&popover.matches(":popover-open"))positionPopover(currentAnchor);};
   const observer=new ResizeObserver(reposition);observer.observe(popover);
   window.addEventListener("resize",reposition);
@@ -129,13 +148,14 @@ export function installStatblockControls(root,form,{preview,activate,readConfig}
   for(const choice of root.querySelectorAll("[data-trait-description]")){describe(choice,choice.dataset.traitDescription);const check=choice.querySelector("input");if(check)describe(check,choice.dataset.traitDescription);}
 
   const closePopup=()=>{if(popover.matches(":popover-open"))popover.hidePopover();};
-  function restoreFields(){if(mounted){mounted.hidden=false;bank.append(mounted);mounted=null;}popupTraitList=null;popupTargets=[];}
+  function restoreFields(){if(mounted){mounted.hidden=false;bank.append(mounted);mounted=null;}popupTraitList=null;popupTargets=[];editingId=null;}
   popover.addEventListener("toggle",()=>{if(!popover.matches(":popover-open")){restoreFields();currentAnchor?.focus({preventScroll:true});}});
   root.querySelector(".mf-tabs")?.addEventListener("click",closePopup);
   for(const action of ["undo","remove","delete-profile"])root.querySelector('[data-action="'+action+'"]')?.addEventListener("click",closePopup);
   form.addEventListener("mf-profile-loaded",closePopup);
-  const labels={abilities:"Ability scores",module:"Module settings",identity:"Identity",characteristics:"Creature characteristics",cr:"Challenge rating",role:"Combat role",tier:"Creature tier",hp:"Hit points",ac:"Armour class",movement:"Movement",senses:"Senses",saves:"Saving throws",skills:"Skills",initiative:"Initiative",defences:"Damage, conditions & languages",legres:"Legendary resistance"};
+  const labels={"trait-library":"Trait library","spell-library":"Spellcasting library",spellAttack:"Spell attacks",spellDc:"Spell save DC",abilities:"Ability scores",module:"Module settings",identity:"Identity",characteristics:"Creature characteristics",cr:"Challenge rating",role:"Combat role",tier:"Creature tier",hp:"Hit points",ac:"Armour class",movement:"Movement",senses:"Senses",saves:"Saving throws",skills:"Skills",initiative:"Initiative",defences:"Damage, conditions & languages",legres:"Legendary resistance"};
   const groupTargets=key=>Object.keys(registry).filter(target=>{
+    if(key==="spellAttack")return /^attack\.(msak|rsak)(\.mode)?$/.test(target);
     if(key==="movement")return target.startsWith("movement.");
     if(key==="senses")return target.startsWith("sense.")||target==="passive.prc";
     if(key==="saves")return target==="save"||target==="save.mode";
@@ -162,7 +182,7 @@ export function installStatblockControls(root,form,{preview,activate,readConfig}
     destination.append(row);
   }
   function openPopup(key,anchor,input=null){
-    closePopup();restoreFields();popover.replaceChildren();currentAnchor=anchor;
+    closePopup();restoreFields();popover.replaceChildren();currentAnchor=anchor;anchorRect=anchor.getBoundingClientRect();
     const title=labels[key]??registry[key]?.label??key;
     popover.setAttribute("aria-label",title+" settings");
     popover.classList.toggle("mf-popover-wide",["module","skills","defences","movement","senses","saves"].includes(key));
@@ -204,8 +224,8 @@ export function installStatblockControls(root,form,{preview,activate,readConfig}
           choice.append(node("span",null,entry.displayName??entry.name));describe(choice,traitInfo(entry));traitPanel.append(choice);
         }
       }
-      const browse=button("book","Browse trait library",()=>{closePopup();activate("boosts");});browse.append(node("span",null,"Browse trait library"));traitPanel.append(browse);
-      popover.append(body,traitPanel);switchPanel(false);
+      const browse=button("book","Browse trait library",()=>{closePopup();activate(["spellDc","spellAttack"].includes(key)?"spellcasting":"boosts");});browse.append(node("span",null,"Browse trait library"));traitPanel.append(browse);
+      popover.append(body,traitPanel);switchPanel(key==="spellAttack"||key==="spellDc");
     }else popover.append(body);
     if(!input&&key==="movement")input=field("foundation.overrides.speed");
     if(!input&&key==="senses")input=field("foundation.overrides.darkvision");
@@ -293,12 +313,35 @@ export function installStatblockControls(root,form,{preview,activate,readConfig}
   }
   let popupAbort=new AbortController();
   function positionPopover(anchor){
-    const rect=anchor.getBoundingClientRect(),width=popover.offsetWidth,height=popover.offsetHeight;
+    const rect=anchor.isConnected?anchor.getBoundingClientRect():anchorRect??anchor.getBoundingClientRect(),width=popover.offsetWidth,height=popover.offsetHeight;
     popover.style.margin="0";
     popover.style.left=Math.max(8,Math.min(rect.left+rect.width/2-width/2,window.innerWidth-width-8))+"px";
     popover.style.top=Math.max(8,Math.min(window.innerHeight-height-8,rect.bottom+height+8<=window.innerHeight?rect.bottom+6:rect.top-height-6))+"px";
   }
+  function openTraitEditor(id,anchor){
+    closePopup();restoreFields();popover.replaceChildren();currentAnchor=anchor;anchorRect=anchor.getBoundingClientRect();
+    popover.setAttribute("aria-label","Edit modifier trait");popover.classList.add("mf-popover-wide");
+    const header=node("div","mf-attribute-popover-heading");header.append(node("strong",null,"Modifier trait"),button("xmark","Close editor",closePopup));popover.append(header);
+    popupTraitList=node("div","mf-popup-trait-list");popupTargets=null;editingId=id;popover.append(popupTraitList);
+    renderTraitCards(popupTraitList,null,id);popover.showPopover();positionPopover(anchor);popupTraitList.querySelector("input")?.focus({preventScroll:true});
+  }
+  function openBoostEditor(item,anchor){
+    const checked=[...form.querySelectorAll("[data-boost-item]")].find(el=>el.value===item.id&&el.checked);
+    const canonical=checked?.closest("[data-content-entry]")?.querySelector("[data-boost-name-input]")??field("boosts.name."+item.groupId);
+    if(!canonical)return;
+    closePopup();restoreFields();popover.replaceChildren();currentAnchor=anchor;anchorRect=anchor.getBoundingClientRect();
+    popover.setAttribute("aria-label","Edit "+item.name);popover.classList.remove("mf-popover-wide");
+    const header=node("div","mf-attribute-popover-heading");header.append(node("strong",null,item.name),button("xmark","Close editor",closePopup));popover.append(header);
+    const description=node("p","mf-help",traitInfo(item));popover.append(description);
+    const label=node("label","mf-attribute-option");const input=node("input");input.type="text";input.maxLength=80;input.placeholder="Keep item name";input.value=canonical.value;
+    label.append(node("span",null,"Custom item name"),input);popover.append(label);
+    input.addEventListener("change",()=>{canonical.value=input.value;emit(canonical);});
+    popover.showPopover();positionPopover(anchor);input.focus({preventScroll:true});
+  }
   function launchPopup(key,anchor,input=null){popupAbort.abort();popupAbort=new AbortController();openPopup(key,anchor,input);}
+  for(const step of root.querySelectorAll("[data-resource-step]"))step.addEventListener("click",()=>{
+    const input=field("npcFields.legendaryResistance");input.value=String(Math.min(30,Math.max(0,Number(input.value||0)+Number(step.dataset.resourceStep))));emit(input);
+  });
   for(const trigger of root.querySelectorAll("[data-popup-open]")){
     trigger.setAttribute("aria-haspopup","dialog");
     trigger.addEventListener("click",()=>launchPopup(trigger.dataset.popupOpen,trigger));
@@ -392,14 +435,14 @@ export function installStatblockControls(root,form,{preview,activate,readConfig}
         if(item?.documentName!=="Item")return;
         const matching=[...form.querySelectorAll("input[name='content.items']")].find(el=>el.value===item.uuid);
         if(matching)matching.checked=true;
-        else addImportedItem(root,item.uuid,item.name,item.system?.description?.value);
+        else addImportedItem(root,item.uuid,item.name,item.system?.description?.value,item.img);
         preview();
       }catch(error){ui.notifications.warn("Cannot import this Item: "+error.message);}
     });
   }
   for(const row of root.querySelectorAll("[data-imported-uuid]")){
     row.querySelector("button")?.addEventListener("click",()=>{row.remove();preview();});
-    Promise.resolve(fromUuid(row.dataset.importedUuid)).then(item=>{if(item)describe(row,item.system?.description?.value);}).catch(()=>{});
+    Promise.resolve(fromUuid(row.dataset.importedUuid)).then(item=>{if(item){describe(row,item.system?.description?.value);row.dataset.img=item.img??"";preview();}}).catch(()=>{});
   }
   form.addEventListener("mf-profile-loaded",()=>{
     reload();
@@ -410,13 +453,13 @@ export function installStatblockControls(root,form,{preview,activate,readConfig}
       const box=root.querySelector("[data-sheet-imported-items]");
       box?.replaceChildren();
       for(const uuid of selected)if(![...form.querySelectorAll("input[name='content.items']")].some(el=>el.value===uuid)){
-        const row=addImportedItem(root,uuid,uuid);fromUuid(uuid).then(item=>{if(item){row.querySelector("span").textContent=item.name;describe(row,item.system?.description?.value);}}).catch(()=>{});
+        const row=addImportedItem(root,uuid,uuid);fromUuid(uuid).then(item=>{if(item){row.querySelector("span").textContent=item.name;describe(row,item.system?.description?.value);row.dataset.img=item.img??"";preview();}}).catch(()=>{});
       }
     }catch{}
     preview();
   });
-  function addImportedItem(root,uuid,name,description){
-    const row=node("div","mf-sheet-item");row.dataset.importedUuid=uuid;
+  function addImportedItem(root,uuid,name,description,img){
+    const row=node("div","mf-sheet-item");row.dataset.importedUuid=uuid;row.dataset.img=img??"";
     const input=node("input");input.type="checkbox";input.name="content.items";input.value=uuid;input.checked=true;input.hidden=true;
     row.append(input,node("span",null,name),button("trash","Remove imported trait",()=>{row.remove();preview();}));
     describe(row,description);root.querySelector("[data-sheet-imported-items]").append(row);return row;
@@ -463,7 +506,14 @@ export function sheetStatSummary(config,foundation,traits=[],actor) {
   const fields=config.npcFields??readNpcFields(actor);
   const abilityMods={},scores={},saves={},skills={},saveLabels=[],skillLabels=[],saveBreakdowns={},skillBreakdowns={},saveModes={},skillModes={},trainedSkills={};
   const raw=actor?._source?.system??actor?.system??{};
-  const numeric=v=>Number.isFinite(Number(v))?Number(v):0;
+
+  for(const key of ABILITIES){
+    const base=foundation.abilities[key];
+    abilityMods[key]=abilityModifier(scores[key]=base+customTraitDelta(traits,"ability."+key,base));
+  }
+  const context={abilityMods,proficiency:foundation.proficiency};
+  const numeric=v=>resolveTraitValue(v,context)??0;
+  traits=resolveDynamicTraits(traits,context);
   const modifiers=normalizeCustomTraits(traits).flatMap(t=>t.modifiers);
   const hasMode=targets=>{
     const modes=modifiers.filter(m=>targets.includes(m.target));
@@ -471,9 +521,7 @@ export function sheetStatSummary(config,foundation,traits=[],actor) {
     return adv===dis?0:adv?1:-1;
   };
   for(const key of ABILITIES){
-    const base=foundation.abilities[key];
-    const mod=abilityModifier(scores[key]=base+customTraitDelta(traits,"ability."+key,base));
-    abilityMods[key]=mod;
+    const mod=abilityMods[key];
     const baseProf=Number(fields.saveProficiencies?.[key]??0);
     const prof=baseProf+customTraitDelta(traits,"saveProf."+key,baseProf);
     const native=numeric(raw.rolls?.ability?.save?.bonus)+numeric(raw.abilities?.[key]?.save?.roll?.bonus);
@@ -511,9 +559,16 @@ export function sheetStatSummary(config,foundation,traits=[],actor) {
   return {abilityMods,scores,saves,skills,saveBreakdowns,skillBreakdowns,saveModes,skillModes,trainedSkills,saveSummary:saveLabels.join(", ")||"None proficient",skillSummary:skillLabels.join(", ")||"None proficient",senseSummary:[...senses,"Passive Perception "+passive].join(", "),movementSummary:movement.join(", ")||"—"};
 }
 
+function renderTags(root,selector,labels){
+  for(const el of root.querySelectorAll(selector)){
+    el.replaceChildren();
+    if(!labels.length)el.append(node("span","mf-empty-value","—"));
+    else for(const label of labels)el.append(node("span","mf-stat-tag",label));
+  }
+}
 export function updateStatblockView(root,form,config,foundation,plan,activate,actor) {
-  const customTraits=config.sections.boosts?config.customTraits??[]:[];
-  const impact=config.sections.boosts?plan.boosts.impact??{}:{};
+  const customTraits=normalizeCustomTraits(config.customTraits).filter(trait=>config.sections[customTraitSection(trait)]);
+  const impact=plan.boosts.impact??{};
   const boostModifiers=Object.entries({save:impact.saves,ac:impact.ac,initiative:impact.initiative,"movement.walk":impact.speed}).filter(([,value])=>Number(value)).map(([target,value])=>({target,operation:"add",value}));
   const retained=projectItemModifiers(plan.retainedPreviewItems,{proficiency:foundation.proficiency});
   const selected=projectItemModifiers(plan.selectedPreviewItems,{proficiency:foundation.proficiency});
@@ -580,14 +635,27 @@ export function updateStatblockView(root,form,config,foundation,plan,activate,ac
   for(const skill of Object.keys(SKILLS))displayRoll("[data-sheet-skill='"+skill+"']",stats.skills[skill],stats.skillBreakdowns[skill],stats.skillModes[skill]);
   text(root,"[data-sheet-save-summary]",stats.saveSummary);
   text(root,"[data-sheet-skill-summary]",stats.skillSummary);
-  text(root,"[data-sheet-sense-summary]",stats.senseSummary);
+  renderTags(root,"[data-sheet-sense-summary]",stats.senseSummary.split(", "));
   text(root,"[data-sheet-movement-summary]",stats.movementSummary.split(", ").filter(v=>!v.startsWith("Walk ")).join(" · "));
   const legres=Number(fields.legendaryResistance)||0;
-  text(root,"[data-sheet-legres]",Math.max(0,legres+customTraitDelta(traits,"legres",legres))+" uses");
-  const initBase=Number(fields.initiative||0);
-  const init=stats.abilityMods.dex+(Number.isFinite(initBase)?initBase:0)+customTraitDelta(traits,"initiative",0);
+  text(root,"[data-sheet-legres]",Math.max(0,legres+customTraitDelta(traits,"legres",legres)));
+  const context={abilityMods:stats.abilityMods,proficiency:baseFoundation.proficiency};
+  const initBase=resolveTraitValue(fields.initiative||0,context);
+  const init=stats.abilityMods.dex+(initBase??0)+customTraitDelta(traits,"initiative",initBase??0,context);
   text(root,"[data-sheet-initiative]",Number.isFinite(initBase)?signed(init):"—");
   text(root,"[data-sheet-init-mode]",Number.isFinite(initBase)?"DEX "+signed(stats.abilityMods.dex)+" · bonus "+signed(init-stats.abilityMods.dex):"Formula-based");
+  const cast=plan.spellcastingPreviewAbility;
+  const numericBonus=value=>resolveTraitValue(value,context)??0;
+  if(cast&&stats.abilityMods[cast]!=null){
+    const base=stats.abilityMods[cast]+baseFoundation.proficiency;
+    const generic=numericBonus(raw.rolls?.attack?.bonus)+customTraitDelta(traits,"attack",0,context);
+    const melee=base+generic+numericBonus(raw.rolls?.attack?.msak?.bonus)+customTraitDelta(traits,"attack.msak",0,context)+(impact.spellAttack??0);
+    const ranged=base+generic+numericBonus(raw.rolls?.attack?.rsak?.bonus)+customTraitDelta(traits,"attack.rsak",0,context)+(impact.spellAttack??0);
+    text(root,"[data-sheet-spell-attack]",melee===ranged?signed(melee):signed(melee)+" melee / "+signed(ranged)+" ranged");
+    text(root,"[data-sheet-spell-dc]",8+base+numericBonus(raw.bonuses?.spell?.dc)+customTraitDelta(traits,"spellDc",0,context)+(impact.spellDc??0));
+  }else{
+    text(root,"[data-sheet-spell-attack]","—");text(root,"[data-sheet-spell-dc]","—");
+  }
   text(root,"[data-sheet-pb]","PB "+signed(baseFoundation.proficiency));
   const name=form.elements.namedItem("newNpc.name");if(name)text(root,"[data-sheet-name]",name.value||"New Creature");
   const species=config.newNpc.species||foundation.config.species;
@@ -604,7 +672,7 @@ export function updateStatblockView(root,form,config,foundation,plan,activate,ac
     const values=new Set(v.values??[]);
     for(const t of normalizeCustomTraits(traits))for(const m of t.modifiers)if(m.target==="trait."+key&&m.operation==="grant")values.add(m.value);
     const labels=traitOptions(key);
-    text(root,"[data-sheet-defence='"+key+"']",[...Array.from(values,v=>labels[v]??v),v.custom].filter(Boolean).join(", ")||"None");
+    renderTags(root,"[data-sheet-defence='"+key+"']",[...Array.from(values,v=>labels[v]??v),v.custom].filter(Boolean));
   }
   const acInput=form.elements.namedItem("foundation.overrides.ac"),acCard=acInput?.closest(".mf-stat-card"),acMode=foundation.config.acMode;
   if(acCard){
@@ -617,13 +685,18 @@ export function updateStatblockView(root,form,config,foundation,plan,activate,ac
   }
   const img=root.querySelector("[data-sheet-portrait]");if(img){const value=form.elements.namedItem("newNpc.img")?.value||"icons/svg/mystery-man.svg";if(img.getAttribute("src")!==value)img.src=value;}
   const list=root.querySelector("[data-sheet-feature-list]");
-  list?.replaceChildren();
-  function addFeature(label,detail,buttons=[],tooltip=detail){
-    const row=node("div","mf-sheet-item");const description=node("div");description.append(node("strong",null,label),node("small",null,detail));row.append(description,...buttons);describe(row,tooltip);list.append(row);
+  const spellList=root.querySelector("[data-sheet-spell-feature-list]");
+  list?.replaceChildren();spellList?.replaceChildren();
+  function addFeature(label,detail,buttons=[],tooltip=detail,img=null,destination=list){
+    if(!destination)return;
+    const row=node("div","mf-sheet-item mf-trait-row");const icon=node("img","mf-trait-icon");icon.src=img||"icons/svg/aura.svg";icon.alt="";
+    const description=node("div","mf-trait-description");description.append(node("strong",null,label),node("small",null,detail));
+    const controls=node("div","mf-trait-actions");controls.append(...buttons);
+    row.append(icon,description,controls);describe(row,tooltip);destination.append(row);
   }
   for(const item of plan.boosts.selected){
     const group=getBoostCatalog().groups.find(g=>g.id===item.groupId);
-    const rankOptions=(group?.options??[]).filter(o=>o.rank!=null);
+    const rankOptions=(group?.options??[]).filter(o=>o.rank!=null).sort((a,b)=>a.rank-b.rank);
     const index=rankOptions.findIndex(o=>o.id===item.id);
     const changeTo=next=>{
       const options=[...form.querySelectorAll("[data-boost-item]")].filter(el=>el.dataset.boostGroup===item.groupId);
@@ -632,16 +705,28 @@ export function updateStatblockView(root,form,config,foundation,plan,activate,ac
     };
     const buttons=[];
     if(index>=0){const prev=button("minus","Lower rank",()=>changeTo(rankOptions[index-1]?.id));prev.disabled=index===0;const next=button("plus","Higher rank",()=>changeTo(rankOptions[index+1]?.id));next.disabled=index===rankOptions.length-1;buttons.push(prev,next);const recommended=recommendBoosts({role:foundation.config.role,tier:foundation.config.tier}).find(id=>rankOptions.some(entry=>entry.id===id));if(recommended)buttons.push(button("rotate-left","Use recommended rank",()=>changeTo(recommended)));}
+    buttons.push(button("gear","Edit "+item.name,event=>form.dispatchEvent(new CustomEvent("mf-edit-boost",{detail:{item,anchor:event.currentTarget}}))));
     buttons.push(button("trash","Remove trait",()=>changeTo(null)));
-    addFeature(item.displayName??item.name,item.summary??item.automation??"Boost",buttons,traitInfo(item));
+    addFeature(item.displayName??item.name,item.summary??item.automation??"Boost",buttons,traitInfo(item),item.img,boostSection(item)==="spellcasting"?spellList:list);
   }
-  for(const checkbox of form.querySelectorAll("input[name='content.items']:checked")){
-    if(checkbox.closest("[data-imported-uuid]"))continue;
-    const label=checkbox.closest("[data-content-entry]")?.querySelector("strong")?.textContent??checkbox.value;
-    addFeature(label,"Compendium trait",[button("trash","Remove trait",()=>{checkbox.checked=false;form.dispatchEvent(new Event("change",{bubbles:true}));})],checkbox.closest("[data-content-entry]")?.querySelector("[data-trait-description]")?.dataset.traitDescription);
+  for(const trait of normalizeCustomTraits(config.customTraits)){
+    const detail=trait.modifiers.map(traitModifierLabel).join(" · ");
+    const edit=button("gear","Edit "+trait.name,event=>form.dispatchEvent(new CustomEvent("mf-edit-trait",{detail:{id:trait.id,anchor:event.currentTarget}})));
+    const remove=button("trash","Remove "+trait.name,()=>form.dispatchEvent(new CustomEvent("mf-remove-trait",{detail:trait.id})));
+    addFeature(trait.name,detail,[edit,remove],detail,"icons/svg/aura.svg",customTraitSection(trait)==="spellcasting"?spellList:list);
   }
-
-  if(!list?.childElementCount)list?.append(node("p","mf-help","No selected traits. Add from the library or create a modifier trait."));
+  for(const checkbox of form.querySelectorAll("input[name='content.items']")){
+    const imported=checkbox.closest("[data-imported-uuid]");
+    const card=checkbox.closest("[data-content-entry]");
+    const automatic=card?.dataset.speciesAutomatic==="true";
+    if(!checkbox.checked&&!automatic)continue;
+    const label=imported?.querySelector("span")?.textContent??card?.dataset.entryName??checkbox.value;
+    const tooltip=imported?.title??card?.querySelector("[data-trait-description]")?.dataset.traitDescription;
+    const remove=button("trash","Remove "+label,()=>{if(imported)imported.remove();else checkbox.checked=false;form.dispatchEvent(new Event("change",{bubbles:true}));});
+    addFeature(label,automatic?"Species trait · automatic":imported?"Imported trait":"Compendium trait",automatic?[]:[remove],tooltip,imported?.dataset.img??card?.dataset.entryImg);
+  }
+  if(!list?.childElementCount)list?.append(node("p","mf-help","No selected traits."));
+  if(!spellList?.childElementCount)spellList?.append(node("p","mf-help","No selected spellcasting traits."));
   const actions=root.querySelector("[data-sheet-action-list]");actions?.replaceChildren();
   const row=(label,description)=>{
     const item=node("div","mf-sheet-item");const body=node("div");body.append(node("strong",null,label),node("small",null,description));item.append(body);actions?.append(item);
@@ -653,7 +738,7 @@ export function updateStatblockView(root,form,config,foundation,plan,activate,ac
   }
   for(const [key,a] of Object.entries(plan.otherActions??{}))row(a.name,key+" · "+a.dice+"d"+a.die+" · "+a.averagePerRound+" average DPR");
   if(!actions?.childElementCount)actions?.append(node("p","mf-help","No generated attacks or optional actions selected."));
-  const estimate=expectedDamageEstimate(plan,customTraits);
+  const estimate=expectedDamageEstimate(plan,resolveDynamicTraits(customTraits,context));
   text(root,"[data-sheet-expected-dpr]",estimate.average+" / round · "+estimate.threeRound+" / 3 rounds");
   for(const key of ["hp","ac","speed"]){
     const input=form.elements.namedItem("foundation.overrides."+key);

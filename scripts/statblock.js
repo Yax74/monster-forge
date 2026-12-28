@@ -107,13 +107,37 @@ export function buildNpcFieldsUpdate(actor, fields) {
 }
 
 const modes = ["add","override","upgrade","downgrade"];
+// Only native FormulaFields accept live roll-data expressions. Do not put
+// formula strings into numeric fields such as ability scores, HP or uses.
+export const DYNAMIC_BONUSES = Object.freeze({
+  ...Object.fromEntries(ABILITIES.map(key=>["@abilities."+key+".mod",key.toUpperCase()+" modifier"])),
+  "@prof":"Proficiency bonus"
+});
+export function resolveTraitValue(value,{abilityMods={},proficiency}={}){
+  if(value===""||value==null)return null;
+  if(Number.isFinite(Number(value)))return Number(value);
+  if(!Object.hasOwn(DYNAMIC_BONUSES,value))return null;
+  const result=value==="@prof"?proficiency:abilityMods[value.split(".")[1]];
+  return Number.isFinite(result)?result:null;
+}
+export function resolveDynamicTraits(traits, context){
+  return normalizeCustomTraits(traits).map(trait=>({...trait,modifiers:trait.modifiers.flatMap(mod=>{
+    if(!Object.hasOwn(DYNAMIC_BONUSES,mod.value))return [mod];
+    const value=resolveTraitValue(mod.value,context);
+    return value===null?[]:[{...mod,value}];
+  })})).filter(trait=>trait.modifiers.length);
+}
+export const isSpellModifier = target => target==="spellDc" || /^attack\.(msak|rsak)(\.mode)?$/.test(target) || /^damage\.(msak|rsak)$/.test(target);
+// Keep mixed traits together; a generated Item must never be partially replaced.
+export const customTraitSection = trait => trait?.modifiers?.length && trait.modifiers.every(mod=>isSpellModifier(mod.target)) ? "spellcasting" : "boosts";
+
 // Native D&D5e 6.x data model paths. Typed roll modes use +/-1 additions so
 // advantage and disadvantage combine correctly instead of overwriting each other.
 export function modifierRegistry() {
   const result = {};
-  const numeric = (id,label,path,ops=modes) => {result[id]={label,path,ops,kind:"number"};};
+  const numeric = (id,label,path,ops=modes,formula=false) => {result[id]={label,path,ops,kind:"number",formula};};
   const roll = (id,label,path) => {
-    numeric(id,label+" bonus",path+".bonus",["add","override"]);
+    numeric(id,label+" bonus",path+".bonus",["add","override"],true);
     result[id+".mode"]={label:label+" advantage / disadvantage",path:path+".mode",ops:["advantage","disadvantage"],kind:"mode"};
   };
   numeric("hp","Maximum HP","system.attributes.hp.max");
@@ -124,9 +148,9 @@ export function modifierRegistry() {
   roll("attack","All attacks","system.rolls.attack");
   for(const [id,label] of Object.entries({mwak:"Melee weapon",rwak:"Ranged weapon",msak:"Melee spell",rsak:"Ranged spell"})){
     roll("attack."+id,label+" attack","system.rolls.attack."+id);
-    numeric("damage."+id,label+" damage","system.rolls.damage."+id+".bonus",["add","override"]);
+    numeric("damage."+id,label+" damage","system.rolls.damage."+id+".bonus",["add","override"],true);
   }
-  numeric("spellDc","Spell save DC bonus","system.bonuses.spell.dc",["add","override"]);
+  numeric("spellDc","Spell save DC bonus","system.bonuses.spell.dc",["add","override"],true);
   roll("save","All saving throws","system.rolls.ability.save");
   roll("check","All ability checks","system.rolls.ability.check");
   roll("skill","All skill checks","system.rolls.ability.skill");
@@ -139,7 +163,7 @@ export function modifierRegistry() {
   for(const [k,label] of Object.entries(SKILLS)){
     numeric("skillProf."+k,label+" proficiency","system.skills."+k+".value",["upgrade","downgrade","override"]);
     roll("skill."+k,label,"system.skills."+k+".roll");
-    numeric("passive."+k,label+" passive bonus","system.skills."+k+".bonuses.passive",["add","override"]);
+    numeric("passive."+k,label+" passive bonus","system.skills."+k+".bonuses.passive",["add","override"],true);
   }
   for(const k of ["walk",...MOVEMENTS]) numeric("movement."+k,title(k)+" speed","system.attributes.movement.speeds."+k,["add","override"]);
   for(const k of ["darkvision",...SENSES]) numeric("sense."+k,title(k),"system.attributes.senses.ranges."+k);
@@ -160,6 +184,7 @@ export function normalizeCustomTraits(raw) {
       let value = mod.value;
       if(def.kind==="set"){if(!contains(def.choices,value))return [];}
       else if(def.kind==="number"){
+        if(def.formula && Object.hasOwn(DYNAMIC_BONUSES,value))return [{target:mod.target,operation:mod.operation,value}];
         if(value==="" || value==null || !Number.isFinite(Number(value)))return [];
         value = Math.min(1000,Math.max(-1000,Number(value)));
         if(mod.target.startsWith("saveProf."))value = value >= 1 ? 1:0;
@@ -171,7 +196,7 @@ export function normalizeCustomTraits(raw) {
 }
 export function traitModifierLabel(mod) {
   const def=modifierRegistry()[mod.target];
-  return def ? def.label+" "+(mod.operation==="add"?(mod.value>=0?"+":"")+mod.value:mod.operation==="grant"?String(def.choices[mod.value]):mod.operation+(def.kind==="number"?" "+mod.value:"")) : "";
+  return def ? def.label+" "+(mod.operation==="add"?(Object.hasOwn(DYNAMIC_BONUSES,mod.value)?"+ "+DYNAMIC_BONUSES[mod.value]:(mod.value>=0?"+":"")+mod.value):mod.operation==="grant"?String(def.choices[mod.value]):mod.operation+(def.kind==="number"?" "+(DYNAMIC_BONUSES[mod.value]??mod.value):"")) : "";
 }
 const escape = v => String(v).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 export function buildCustomTraitItem(trait,{idFactory,setId,acOverride=false}={}) {
@@ -186,18 +211,20 @@ export function buildCustomTraitItem(trait,{idFactory,setId,acOverride=false}={}
   });
   return {
     name:normalized.name,type:"feat",img:"icons/svg/aura.svg",
-    flags:{[MODULE_ID]:{generated:true,version:MODULE_VERSION,kind:"custom-trait",setId,customTrait:normalized,automation:"core"}},
+    flags:{[MODULE_ID]:{generated:true,version:MODULE_VERSION,kind:"custom-trait",traitSection:customTraitSection(normalized),setId,customTrait:normalized,automation:"core"}},
     system:{description:{value:"<ul>"+normalized.modifiers.map(m=>"<li>"+escape(traitModifierLabel(m))+"</li>").join("")+"</ul>"},type:{value:"monster",subtype:""},activities:{}},
     effects:[{_id:idFactory(),name:normalized.name,img:"icons/svg/aura.svg",type:"base",transfer:true,disabled:false,duration:{},statuses:[],system:{changes,conditions:"{}",magical:false,rider:{statuses:[]}}}]
   };
 }
-export function customTraitDelta(traits,target,base) {
+export function customTraitDelta(traits,target,base,context={}) {
   let value=base;
   for(const t of normalizeCustomTraits(traits))for(const m of t.modifiers)if(m.target===target){
-    if(m.operation==="add")value+=m.value;
-    else if(m.operation==="override")value=m.value;
-    else if(m.operation==="upgrade")value=Math.max(value,m.value);
-    else if(m.operation==="downgrade")value=Math.min(value,m.value);
+    const resolved=resolveTraitValue(m.value,context);
+    if(resolved===null)continue;
+    if(m.operation==="add")value+=resolved;
+    else if(m.operation==="override")value=resolved;
+    else if(m.operation==="upgrade")value=Math.max(value,resolved);
+    else if(m.operation==="downgrade")value=Math.min(value,resolved);
   }
   return value-base;
 }
@@ -219,13 +246,13 @@ export function projectItemModifiers(items, {proficiency=2, includeActorEffects=
         if(!unconditional(change.conditions)||change.phase&&change.phase!=="initial")continue;
         const target=targets.get(change.key),def=registry[target];
         if(!def)continue;
-        const raw=String(change.value??"").trim().replaceAll("@prof",String(proficiency));
+        const raw=String(change.value??"").trim().replaceAll("@prof",def.formula?"@prof":String(proficiency));
         const number=Number(raw);
         let operation=change.type;
         if(def.kind==="mode"&&operation==="add"&&[1,-1].includes(number))operation=number===1?"advantage":"disadvantage";
         if(def.kind==="set"&&operation==="add")operation="grant";
-        if(!def.ops.includes(operation)||def.kind!=="set"&&(!raw||!Number.isFinite(number)))continue;
-        mods.push({target,operation,value:def.kind==="set"?raw:number});
+        if(!def.ops.includes(operation)||def.kind!=="set"&&(!raw||!Number.isFinite(number))&&!(def.formula&&Object.hasOwn(DYNAMIC_BONUSES,raw)))continue;
+        mods.push({target,operation,value:def.kind==="set"||def.formula&&Object.hasOwn(DYNAMIC_BONUSES,raw)?raw:number});
       }
     }
     if(mods.length)traits.push({name:item.name??"Active effect",modifiers:mods});

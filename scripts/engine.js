@@ -81,7 +81,8 @@ export function mergeDefaults(saved = {}, actorCr = DEFAULTS.cr) {
     cr: normalizeCr(actorCr ?? saved.cr ?? DEFAULTS.cr),
     sections: {
       ...DEFAULTS.sections,
-      ...(saved.sections ?? {})
+      ...(saved.sections ?? {}),
+      spellcasting: saved.sections?.spellcasting ?? saved.sections?.boosts ?? DEFAULTS.sections.spellcasting
     },
     foundation: {
       ...DEFAULTS.foundation,

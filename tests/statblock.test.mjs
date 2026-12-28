@@ -202,3 +202,28 @@ test("only unconditional transferable native modifiers enter numeric draft proje
   assert.equal(customTraitDelta(traits,"ability.str",10),0);
   assert.equal(customTraitDelta(traits,"hp",10),0);
 });
+
+test("live roll bonuses preserve native formulas and resolve against changing draft ability scores",async()=>{
+  const {resolveDynamicTraits,customTraitSection}=await import("../scripts/statblock.js");
+  const raw=[{name:"Quick thinker",modifiers:[
+    {target:"initiative",operation:"add",value:"@abilities.int.mod"},
+    {target:"attack.mwak",operation:"add",value:"@prof"},
+    {target:"hp",operation:"add",value:"@abilities.con.mod"},
+    {target:"initiative",operation:"add",value:"@invalid"}
+  ]}];
+  const normalized=normalizeCustomTraits(raw);
+  assert.equal(normalized[0].modifiers.length,2);
+  assert.equal(customTraitDelta(normalized,"initiative",2,{abilityMods:{int:4},proficiency:3}),4);
+  assert.equal(customTraitDelta(normalized,"initiative",2,{abilityMods:{int:-1},proficiency:3}),-1);
+  assert.equal(resolveDynamicTraits(normalized,{abilityMods:{int:2},proficiency:3})[0].modifiers[1].value,3);
+  const item=buildCustomTraitItem(normalized[0],{idFactory:()=>"id",setId:"set"});
+  assert.deepEqual(item.effects[0].system.changes.map(c=>c.value),["@abilities.int.mod","@prof"]);
+  assert.equal(customTraitSection({modifiers:[{target:"spellDc"},{target:"attack.msak"}]}),"spellcasting");
+  assert.equal(customTraitSection({modifiers:[{target:"spellDc"},{target:"initiative"}]}),"boosts");
+});
+
+test("legacy section settings migrate to independent spellcasting toggles",()=>{
+  assert.equal(mergeDefaults({sections:{boosts:false}},"5").sections.spellcasting,false);
+  assert.equal(mergeDefaults({sections:{boosts:true}},"5").sections.spellcasting,true);
+  assert.equal(mergeDefaults({sections:{boosts:false,spellcasting:true}},"5").sections.spellcasting,true);
+});

@@ -474,7 +474,7 @@ test("normalizes stale or invalid saved form values", () => {
   assert.equal(config.foundation.role, "balanced");
   assert.equal(config.foundation.manage.hp, true);
   assert.equal(config.foundation.overrides.abilities.str, "");
-  assert.deepEqual(config.sections, { build: true, foundation: true, boosts: true, attacks: true, content: true, otherActions: true });
+  assert.deepEqual(config.sections, { build: true, foundation: true, boosts: true, spellcasting: true, attacks: true, content: true, otherActions: true });
   assert.equal(config.secondaryMode, "combined");
   assert.equal(config.splitPrimary, 95);
   assert.equal(config.primary.count, 20);
@@ -494,7 +494,7 @@ test("preserves independently disabled section defaults", () => {
     sections: { foundation: false, attacks: false },
     secondaryMode: "alternative"
   });
-  assert.deepEqual(config.sections, { build: true, foundation: false, boosts: true, attacks: false, content: true, otherActions: true });
+  assert.deepEqual(config.sections, { build: true, foundation: false, boosts: true, spellcasting: true, attacks: false, content: true, otherActions: true });
   assert.equal(config.secondaryMode, "alternative");
 });
 
@@ -1097,7 +1097,11 @@ test("section-scoped replace and undo preserve disabled generated item groups", 
     name: "Scoped NPC",
     type: "npc",
     isOwner: true,
-    system: { abilities: { str: { mod: 3 }, dex: { mod: 2 } } },
+    system: { abilities: { str: { mod: 3 }, dex: { mod: 2 } }, attributes: { spellcasting: "wis" } },
+    async update(changes) {
+      assert.deepEqual(Object.keys(changes), ["system.attributes.spellcasting"]);
+      this.system.attributes.spellcasting=changes["system.attributes.spellcasting"];
+    },
     items: new ItemCollection(),
     flags: {},
     getFlag(scope, key) {
@@ -1162,7 +1166,7 @@ test("section-scoped replace and undo preserve disabled generated item groups", 
   const boostsOnly = buildDamagePlan({
     cr: "2",
     applyMode: "replace",
-    sections: { build: false, foundation: false, boosts: true, attacks: false },
+    sections: { build: false, foundation: false, boosts: true, spellcasting: false, attacks: false, content: false, otherActions: false },
     primary: { count: 2, weaponKey: "longsword" }
   }, { abilityMods: { str: 3, dex: 2 }, proficiency: 2 });
   boostsOnly.boosts = selectBoosts({ selections: { "initiative-bonus": "initiative.pb2" } });
@@ -1181,6 +1185,45 @@ test("section-scoped replace and undo preserve disabled generated item groups", 
   assert.equal(getGeneratedItems(actor).length, 2);
   assert.deepEqual(actor.getFlag("world", "monsterForgeData"), legacyOperation);
   assert.deepEqual(actor.getFlag(MODULE_ID, "foundation"), { sentinel: "unchanged" });
+
+  // Legacy caster boosts are identified by their original metadata, and old
+  // custom trait flags are classified from the stored modifier targets.
+  const oldCaster = {_id:"old-caster",name:"Old caster",flags:{[MODULE_ID]:{generated:true,kind:"boost",boostId:"caster.full"}}};
+  const oldSpell = {_id:"old-spell",name:"Old spell trait",flags:{[MODULE_ID]:{generated:true,kind:"custom-trait",customTrait:{modifiers:[{target:"spellDc",operation:"add",value:1}]}}}};
+  for(const item of [oldCaster,oldSpell])actor.items.set(item._id,wrapItem(item,actor));
+  boostsOnly.boosts=selectBoosts({selections:{"initiative-bonus":"initiative.pb2","caster-progression":"caster.full"}});
+  await applyPlan(actor,boostsOnly);
+  assert.ok(actor.items.has("old-caster"));
+  assert.ok(actor.items.has("old-spell"));
+  assert.equal(actor.system.attributes.spellcasting,"wis");
+  await undoLastOperation(actor);
+  const spellOnly=buildDamagePlan({
+    cr:"5",applyMode:"replace",
+    sections:{build:false,foundation:false,boosts:false,spellcasting:true,attacks:false,content:false,otherActions:false},
+    customTraits:[
+      {name:"Spell genius",modifiers:[{target:"spellDc",operation:"add",value:"@prof"}]},
+      {name:"Mixed",modifiers:[{target:"spellDc",operation:"add",value:1},{target:"initiative",operation:"add",value:1}]}
+    ]
+  },{});
+  spellOnly.foundation=buildFoundationPlan(spellOnly.config);
+  spellOnly.spellcastingAbility="int";
+  spellOnly.boosts=boostsOnly.boosts;
+  const spellResult=await applyPlan(actor,spellOnly);
+  assert.equal(spellResult.replaced,2);
+  assert.equal(spellResult.boosts,1);
+  assert.equal(actor.system.attributes.spellcasting,"int");
+  assert.ok(actor.items.has("old-boost"));
+  assert.ok(actor.items.has("old-attack"));
+  assert.equal(actor.items.has("old-caster"),false);
+  assert.equal(actor.items.has("old-spell"),false);
+  assert.ok([...actor.items.values()].some(i=>i.name==="Spell genius"));
+  assert.ok(![...actor.items.values()].some(i=>i.name==="Mixed"));
+  assert.deepEqual(actor.getFlag(MODULE_ID,"foundation"),{sentinel:"unchanged"});
+  await undoLastOperation(actor);
+  assert.equal(actor.system.attributes.spellcasting,"wis");
+  assert.ok(actor.items.has("old-caster"));
+  assert.ok(actor.items.has("old-spell"));
+  assert.deepEqual(actor.getFlag(MODULE_ID,"foundation"),{sentinel:"unchanged"});
 });
 
 test("foundation application and undo restore actor data as one transaction", async () => {

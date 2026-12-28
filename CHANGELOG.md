@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.3.0 — Traits and spellcasting groundwork
+
+- Dynamic ability-modifier and proficiency bonuses for native roll formulas, including Intelligence to initiative. Live draft calculations follow score changes.
+- Compact two-column senses, damage and condition traits, and languages; direct legendary resistance controls with contextual editing.
+- Unified selected-trait rows, tooltips, category browsing, scoped library settings, and pop-up modifier editors.
+- Independent Spellcasting tab for caster progression, casting ability, attack and DC estimates, and spell modifiers. Existing builds migrate their former Traits apply setting. Spell slots and spell selection remain outside this pass.
+
 ## 2.2.0 — Statblock quality of life
 
 - Six-column saving throws with direct proficiency toggles, individual and global trait cogs; two-column skills with four-state proficiency cycling and trained-only filtering.

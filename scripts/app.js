@@ -41,7 +41,7 @@ import {
   recommendBoosts,
   restoreBoostConfig,
   selectBoosts,
-  setBoostCatalogItems
+  setBoostCatalogItems, boostSection
 } from "./boosts.js";
 
 function escapeHtml(value) {
@@ -149,7 +149,7 @@ async function buildContext(actor, config, isNewNpc = false) {
     const key = entry.groupKey;
     const group = groups.get(key) ?? {
       id: key, label: entry.groupLabel, section: entry.section,
-      sort: entry.categorySort, entries: []
+      sort: entry.categorySort, icon:entry.categoryIcon, entries: []
     };
     group.entries.push(entry);
     groups.set(key, group);
@@ -182,7 +182,11 @@ async function buildContext(actor, config, isNewNpc = false) {
     importedContent,
     isNewNpc,
     isGM: Boolean(game.user?.isGM),
-    contentGroups,
+    contentGroups:contentGroups.filter(group=>group.section!=="spellcasting"),
+    spellcastingGroups:contentGroups.filter(group=>group.section==="spellcasting").map(group=>({...group,entries:group.entries.filter(entry=>!entry.isCaster),count:group.entries.filter(entry=>!entry.isCaster).length})),
+    casterChoices:contentGroups.filter(group=>group.section==="spellcasting").flatMap(group=>group.entries.filter(entry=>entry.isCaster)).sort((a,b)=>({ "caster.quarter":1,"caster.half":2,"caster.full":3 }[a.boostId]??4)-({ "caster.quarter":1,"caster.half":2,"caster.full":3 }[b.boostId]??4)),
+    casterCustomName:boostConfig.names["caster-progression"]??"",
+
     otherActionRows: Object.entries(config.otherActions ?? {})
       .sort(([a], [b]) => ["action", "lair", "legendary", "reaction", "bonus"].indexOf(a)
         - ["action", "lair", "legendary", "reaction", "bonus"].indexOf(b))
@@ -209,7 +213,7 @@ async function buildContext(actor, config, isNewNpc = false) {
     defaultSpeciesTraits: Boolean(game.settings.get(MODULE_ID, "defaultSpeciesTraits")),
     creatureTypeOptions: options(CREATURE_TYPES.map((type) => [type, type[0].toUpperCase() + type.slice(1)]), creatureType),
     newSpeciesOptions: options(speciesEntries,speciesKey),
-    tabStates: {statblock:config.sections.build||config.sections.foundation,traits:config.sections.boosts||config.sections.content,combat:config.sections.attacks||config.sections.otherActions},
+    tabStates: {statblock:config.sections.build||config.sections.foundation,traits:config.sections.boosts||config.sections.content,spellcasting:config.sections.spellcasting??config.sections.boosts,combat:config.sections.attacks||config.sections.otherActions},
     armorOptions:equipmentOptions(false),
     shieldOptions:equipmentOptions(true),
     identity: {name: actor.name,creatureType,species:speciesKey,img:actor.img || "icons/svg/mystery-man.svg",addSpeciesTraits:Boolean(game.settings.get(MODULE_ID,"defaultSpeciesTraits")),hasIdentity:Boolean(actor.flags?.[MODULE_ID]?.identity)},
@@ -403,6 +407,7 @@ export function parseForgeForm(form) {
       build: statblock ? statblock.checked : data.has("sections.build"),
       foundation: statblock ? statblock.checked : data.has("sections.foundation"),
       boosts: data.has("sections.traits"),
+      spellcasting: form.elements.namedItem("sections.spellcasting")?data.has("sections.spellcasting"):data.has("sections.traits"),
       attacks: combat ? combat.checked : data.has("sections.attacks"),
       content: data.has("sections.traits"),
       otherActions: combat ? combat.checked : data.has("sections.otherActions")
@@ -555,10 +560,11 @@ function setSectionStates(root, config, foundation, plan) {
     traitsBadge.textContent = enabled ? "On" : "Off";
     traitsBadge.classList.toggle("is-off", !enabled);
   }
-  setText(root, "[data-preview='section-boosts']", config.sections.boosts ? `On · ${plan.boosts.selected.length} selected` : "Off · selections retained");
+  setText(root, "[data-preview='section-boosts']", config.sections.boosts ? `On · ${plan.boosts.selected.filter(entry=>boostSection(entry)==="boosts").length} selected` : "Off · selections retained");
+  setText(root, "[data-preview='section-spellcasting']", config.sections.spellcasting ? "On · caster progression and spell traits" : "Off · existing spellcasting retained");
   setText(root, "[data-preview='section-content']", config.sections.content ? "On · selected NPC Items included" : "Off · selected NPC Items ignored");
   setText(root, "[data-preview='section-otherActions']", summaries.otherActions);
-  for (const [tab,enabled] of Object.entries({statblock:config.sections.build||config.sections.foundation,traits:config.sections.boosts||config.sections.content,combat:config.sections.attacks||config.sections.otherActions})) {
+  for (const [tab,enabled] of Object.entries({statblock:config.sections.build||config.sections.foundation,traits:config.sections.boosts||config.sections.content,spellcasting:config.sections.spellcasting??config.sections.boosts,combat:config.sections.attacks||config.sections.otherActions})) {
     const button=root.querySelector(`[data-apply-section="${tab}"]`);
     if(button)button.disabled=!enabled;
   }
@@ -617,7 +623,15 @@ function buildForgePlan(config, actor) {
   plan.foundation = foundation;
   plan.identity = identity;
   plan.boosts = selectBoosts(plan.config.boosts, { actor });
-  plan.boosts.impact = calculateBoostImpact(plan.boosts.selected, { actorProfile, foundation, plan });
+  plan.boosts.applied = plan.boosts.selected.filter(entry=>config.sections[boostSection(entry)]);
+  plan.boosts.impact = calculateBoostImpact(plan.boosts.applied, { actorProfile, foundation, plan });
+  // Progression is a marker Item at this stage, not an automatic slot/level calculation.
+  const caster=plan.boosts.selected.find(entry=>entry.kind==="caster");
+  const explicit=foundation.config.castingAbility!=="auto"?foundation.config.castingAbility:null;
+  const rawAbility=actor?._source?.system?.attributes?.spellcasting??actor?.system?.attributes?.spellcasting;
+  plan.spellcastingAbility=explicit??foundation.casting.ability??(caster?(rawAbility||"int"):null);
+  plan.spellcastingPreviewAbility=config.sections.spellcasting && foundation.config.mode==="apply" ? plan.spellcastingAbility??rawAbility : rawAbility;
+
   const removed = new Set(config.applyMode==="replace"?generatedItemsForSections(actor, config.sections).map(item=>item.id):[]);
   plan.retainedPreviewItems = Array.from(actor.items?.values?.()??actor.items??[]).filter(item=>!removed.has(item.id));
   plan.selectedPreviewItems = config.sections.content?compendiumLibraryItems.filter(item=>config.selectedContent?.includes(item.uuid)):[];
@@ -713,7 +727,7 @@ function updatePreview(root, actor) {
   toggle(root, "[data-tertiary-dc]", config.tertiary.saveAbility !== "none" && config.saveDcMode === "actor");
   toggle(root, "[data-existing-dpr-field]", config.reserveExistingDpr);
   toggle(root, "[data-foundation-apply]", foundation.config.mode === "apply");
-  toggle(root, "[data-casting-ability]", foundation.casting.enabled);
+
   toggle(root,"[data-ac-custom]",foundation.config.acMode==="custom");
   toggle(root,"[data-ac-equipment]",!["flat","preserve"].includes(foundation.config.acMode));
 
@@ -823,11 +837,11 @@ function updatePreview(root, actor) {
     root.querySelector(`[data-ability='${ability}']`)?.classList
       .toggle("is-overridden", foundation.config.overrides.abilities[ability] !== "");
   }
-  const selectedBoostNames = plan.boosts.selected.map((entry) => entry.displayName);
-  setText(root, "[data-preview='boosts']", config.sections.boosts
+  const selectedBoostNames = plan.boosts.applied.map((entry) => entry.displayName);
+  setText(root, "[data-preview='boosts']", (config.sections.boosts||config.sections.spellcasting)
     ? selectedBoostNames.length ? selectedBoostNames.join(" · ") : "None selected"
     : "Disabled (selections retained)");
-  updateBoostDetails(root, plan.boosts.selected);
+  updateBoostDetails(root, plan.boosts.applied);
   updateBoostImpact(root, plan.boosts.impact);
 
   const varianceCard = root.querySelector("[data-metric='achieved']");
@@ -839,7 +853,7 @@ function updatePreview(root, actor) {
     const previewWarnings = [
       ...(config.sections.build || config.sections.foundation ? foundation.warnings : []),
       ...(config.sections.attacks || config.sections.otherActions ? plan.warnings : []),
-      ...(config.sections.boosts ? plan.boosts.warnings : [])
+      ...(config.sections.boosts || config.sections.spellcasting ? plan.boosts.warnings : [])
     ];
     if (foundation.config.mode === "audit" && (config.sections.build || config.sections.foundation)) {
       previewWarnings.push("Foundation mode is Preview only: actor CR, defenses, abilities, and body data will not be changed, and actor-derived attacks will continue to use the current actor profile.");
@@ -859,12 +873,12 @@ function updatePreview(root, actor) {
     if (config.sections.attacks && config.riderAutomation === "midi" && hasRider && !midiReady) {
       previewWarnings.push("Midi-QOL rider automation is selected, but both Midi-QOL and DAE must be active for automatic save chaining and rider effect application.");
     }
-    if (config.sections.boosts && foundation.config.role === "caster" && !plan.boosts.selected.some((entry) => entry.kind === "caster")) {
+    if (config.sections.spellcasting && foundation.config.role === "caster" && !plan.boosts.selected.some((entry) => entry.kind === "caster")) {
       previewWarnings.push("Caster role has no caster-progression boost selected. This is valid, but spellcasting level and spells must then be managed separately.");
     }
     if(config.sections.boosts && config.customTraits?.length && config.accuracyMode === "cr") previewWarnings.push("Flat attack accuracy ignores native attack-bonus modifiers. Use actor-derived accuracy when adding to-hit traits.");
     if(config.sections.boosts && config.customTraits?.length) previewWarnings.push("Custom passive effects preview assumes selected modifiers apply; conditional or externally supplied effects are not simulated. Full effect resolution is performed by D&D5e when the NPC is created.");
-    if (config.sections.boosts && plan.boosts.selected.length) {
+    if ((config.sections.boosts || config.sections.spellcasting) && plan.boosts.applied.length) {
       previewWarnings.push("Selected boosts are layered after the FoF foundation. Review shows their stat and action-economy impact separately from the FoF benchmark.");
     }
     if (config.sections.content && !midiReady) {
@@ -919,6 +933,7 @@ function updateContentControls(root, form) {
   const selectedOnly = Boolean(root.querySelector("[data-content-selected-only]")?.checked);
   const groups = [...root.querySelectorAll("[data-content-group]")];
   for (const group of groups) {
+    const spell=group.dataset.sectionPanel==="spellcasting";
     let visible = 0;
     let selected = 0;
     for (const card of group.querySelectorAll("[data-content-entry]")) {
@@ -926,23 +941,33 @@ function updateContentControls(root, form) {
       if (checkbox?.checked) selected += 1;
       const nameField = card.querySelector("[data-boost-name-field]");
       const nameInput = card.querySelector("[data-boost-name-input]");
-      if (nameField) nameField.hidden = !checkbox?.checked;
+      if (nameField) nameField.hidden = true;
       if (nameInput) nameInput.disabled = !checkbox?.checked;
-      const matches = !search || card.dataset.search.toLowerCase().includes(search);
-      card.hidden = !matches || (selectedOnly && !checkbox?.checked);
+      const matches = spell || !search || card.dataset.search.toLowerCase().includes(search);
+      card.hidden = !matches || (!spell && selectedOnly && !checkbox?.checked);
       if (!card.hidden) visible += 1;
     }
-    group.hidden = visible === 0;
+    const selectedCategory=root.querySelector("[data-category-tile][aria-pressed='true']")?.dataset.categoryTile;
+    group.hidden = visible === 0 || (!spell&&!search&&(selectedCategory ? selectedCategory!==group.dataset.groupId : !selectedOnly));
+    const tile=[...root.querySelectorAll("[data-category-tile]")].find(el=>el.dataset.categoryTile===group.dataset.groupId);
+    if(tile){
+      tile.hidden=visible===0;
+      const tally=tile.querySelector("[data-category-count]");if(tally)tally.textContent=selected?selected+"/"+group.dataset.total:group.dataset.total;
+    }
     const count = group.querySelector("[data-content-group-count]");
     if (count) count.textContent = selected ? `${selected}/${group.dataset.total} selected` : String(group.dataset.total);
     if (search && visible) group.open = true;
   }
-  setText(root, "[data-boost-selected-count]", `${form.querySelectorAll("[data-boost-item]:checked").length} selected`);
+  const spellGroup=root.querySelector("[data-tab-panel='spellcasting']");
+  const current=spellGroup?.querySelector("[data-progression-field]:checked")?.value??"";
+  for(const btn of root.querySelectorAll("[data-caster-progression]"))btn.setAttribute("aria-pressed",String(btn.dataset.casterProgression===current));
+  setText(root, "[data-boost-selected-count]", `${form.querySelectorAll("[data-tab-panel='boosts'] [data-boost-item]:checked").length} selected`);
 }
 
-function clearBoostSelects(root) {
-  for (const input of root.querySelectorAll("[data-boost-item]")) input.checked = false;
-  for (const input of root.querySelectorAll("[data-boost-name-input]")) input.value = "";
+function clearBoostSelects(root, scope="boosts") {
+  const controls=root.querySelector(`[data-tab-panel='${scope}']`);
+  for (const input of controls?.querySelectorAll("[data-boost-item]")??[]) input.checked = false;
+  for (const input of controls?.querySelectorAll("[data-boost-name-input]")??[]) input.value = "";
 }
 
 function flattenConfig(value, prefix = "", output = {}) {
@@ -968,6 +993,7 @@ function applyProfileToForm(form, config) {
     if (path.startsWith("boosts.name.")) path = path.replace("boosts.name.", "boosts.names.");
     const value = path === "content.items" ? flat.selectedContent :
       path === "sections.traits" ? Boolean(flat["sections.boosts"]||flat["sections.content"]) :
+      path === "sections.spellcasting" ? (flat["sections.spellcasting"]??flat["sections.boosts"]??true) :
       path === "sections.statblock" ? Boolean(flat["sections.build"]||flat["sections.foundation"]) :
       path === "sections.combat" ? Boolean(flat["sections.attacks"]||flat["sections.otherActions"]) : flat[path];
     if(element.name === "npcFields.present"){element.checked = config.npcFields !== null; continue;}
@@ -993,24 +1019,13 @@ function applyProfileToForm(form, config) {
 }
 
 function updateAutoTraitSummary(root, form) {
-  const summary = root.querySelector("[data-auto-trait-summary]");
-  if (!summary) return;
-  const toggle = form.elements.namedItem("newNpc.addSpeciesTraits");
-  if (!toggle?.checked) {
-    summary.hidden = true;
-    return;
-  }
+  const enabled=form.elements.namedItem("newNpc.addSpeciesTraits")?.checked;
   const species = form.elements.namedItem("newNpc.species")?.value;
   const parent = { drow: "elf", duergar: "dwarf", deepGnome: "gnome" }[species];
-  const names = [...root.querySelectorAll("[data-content-entry]")]
-    .filter((entry) => entry.dataset.kind === "species-trait"
-      && entry.dataset.species.split(", ").some((key) => key === species || key === parent))
-    .map((entry) => entry.querySelector("strong")?.textContent)
-    .filter(Boolean);
-  summary.textContent = names.length
-    ? `Species traits to add automatically: ${names.join(", ")}.`
-    : "No automatic species traits are mapped for this profile yet; you can select custom traits below.";
-  summary.hidden = false;
+  for(const entry of root.querySelectorAll("[data-content-entry]")){
+    const automatic=enabled&&entry.dataset.kind==="species-trait"&&entry.dataset.species.split(", ").some(key=>key===species||key===parent);
+    entry.dataset.speciesAutomatic=String(!!automatic);
+  }
 }
 
 function attachListeners(_event, dialog, actor) {
@@ -1097,6 +1112,16 @@ function attachListeners(_event, dialog, actor) {
     profileSelect.value = "";
   });
 
+  for(const tile of root.querySelectorAll("[data-category-tile]"))tile.addEventListener("click",()=>{
+    const was=tile.getAttribute("aria-pressed")==="true";
+    for(const peer of root.querySelectorAll("[data-category-tile]"))peer.setAttribute("aria-pressed",String(peer===tile&&!was));
+    const search=root.querySelector("[data-content-search]");if(search)search.value="";
+    preview();
+  });
+  for(const tile of root.querySelectorAll("[data-caster-progression]"))tile.addEventListener("click",()=>{
+    for(const input of root.querySelectorAll("[data-progression-field]"))input.checked=input.value===tile.dataset.casterProgression;
+    preview();
+  });
   root.querySelector("[data-content-search]")?.addEventListener("input", preview);
   root.querySelector("[data-content-selected-only]")?.addEventListener("change", preview);
   root.querySelector("[data-action='save-gm-setup']")?.addEventListener("click", async () => {
@@ -1183,18 +1208,19 @@ function attachListeners(_event, dialog, actor) {
     preview();
   });
 
-  root.querySelector("[data-action='recommend-boosts']")?.addEventListener("click", () => {
-    clearBoostSelects(root);
+  for(const control of root.querySelectorAll("[data-action='recommend-boosts']"))control.addEventListener("click", () => {
+    const scope=control.dataset.boostScope??"boosts";
+    clearBoostSelects(root,scope);
     const recommended = recommendBoosts({
       role: form.elements.namedItem("foundation.role")?.value,
       tier: form.elements.namedItem("foundation.tier")?.value
     });
-    for (const input of root.querySelectorAll("[data-boost-item]")) input.checked = recommended.includes(input.value);
+    for (const input of root.querySelectorAll(`[data-tab-panel='${scope}'] [data-boost-item]`)) input.checked = recommended.includes(input.value);
     preview();
   });
 
-  root.querySelector("[data-action='clear-boosts']")?.addEventListener("click", async () => {
-    clearBoostSelects(root);
+  for(const control of root.querySelectorAll("[data-action='clear-boosts']"))control.addEventListener("click", async () => {
+    clearBoostSelects(root,control.dataset.boostScope??"boosts");
     preview();
     // Clearing is an explicit preference; save it immediately so closing the
     // dialog cannot let generated actor items repopulate the selection later.
@@ -1274,7 +1300,7 @@ async function applyForgeSelection(form, actor, onlySection = null) {
   const parsed = parseForgeForm(form);
   let applySections = parsed.sections;
   if (onlySection) {
-    const tabSections = {statblock:["build","foundation"],traits:["boosts","content"],combat:["attacks","otherActions"]}[onlySection]??[onlySection];
+    const tabSections = {statblock:["build","foundation"],traits:["boosts","content"],spellcasting:["spellcasting"],combat:["attacks","otherActions"]}[onlySection]??[onlySection];
     if(!tabSections.some(key=>parsed.sections[key]))throw new Error("Turn on this tab before applying it.");
     applySections=Object.fromEntries(Object.keys(DEFAULTS.sections).map(key=>[key,tabSections.includes(key)&&parsed.sections[key]]));
   }
@@ -1358,6 +1384,8 @@ export async function openForge(targetActor = null) {
     config.foundation.hpFormula=(actor._source?.system??actor.system)?.attributes?.hp?.formula??"";
     config.foundation.acEquipment={armor:"",shield:""};
     reconcileLiveFoundation(actor, config);
+    const existingSpellAbility=actor._source?.system?.attributes?.spellcasting??actor.system?.attributes?.spellcasting;
+    if(["int","wis","cha"].includes(existingSpellAbility)&&!actorForgeConfig?.foundation?.castingAbility)config.foundation.castingAbility=existingSpellAbility;
     // Existing generated boosts are a migration aid for actors forged before
     // Monster Forge remembered client selections. Once the setting contains
     // an explicit selection map (including an empty one), the user's saved
@@ -1632,7 +1660,10 @@ function getAvailableContent(boostConfig = {}, recommendedBoosts = [], selectedC
       groupKey,
       groupLabel,
       categorySort: Number(library.categorySort) || 100,
-      section: isBoost ? "boosts" : "content",
+      section: isBoost ? boostSection({categoryId:library.category,id:boostId}) : "content",
+      isCaster: isBoost&&boostGroup==="caster-progression",
+      casterLabel:boost.label??item.name,
+      categoryIcon: library.categoryIcon || item.img || "icons/svg/aura.svg",
       isBoost,
       boostId,
       boostGroup,

@@ -1,9 +1,9 @@
 import { nativeAcUpdate, averageHpFormula } from "./foundation.js";
-import { buildCustomTraitItem, buildNpcFieldsUpdate, normalizeCustomTraits } from "./statblock.js";
+import { buildCustomTraitItem, buildNpcFieldsUpdate, normalizeCustomTraits, customTraitSection } from "./statblock.js";
 import { ABILITIES, DEFAULTS, MODULE_ID, MODULE_VERSION } from "./constants.js";
 import { buildMultiattackItem, buildOtherActionItem, buildTertiaryItem, buildWeaponItem } from "./item-builder.js";
 import { crToNumber } from "./engine.js";
-import { prepareBoostItemData } from "./boosts.js";
+import { prepareBoostItemData, boostSection } from "./boosts.js";
 
 const LAST_OPERATION_FLAG = "lastOperation";
 const FOUNDATION_FLAG = "foundation";
@@ -95,7 +95,7 @@ async function restoreFoundationFlag(actor, previous) {
 
 function activeSections(sections = {}) {
   return Object.fromEntries(
-    Object.keys(DEFAULTS.sections).map((section) => [section, sections?.[section] !== false])
+    Object.keys(DEFAULTS.sections).map((section) => [section, section==="spellcasting" ? (sections?.spellcasting ?? sections?.boosts) !== false : sections?.[section] !== false])
   );
 }
 
@@ -132,7 +132,8 @@ export function generatedItemsForSections(actor, sections) {
   return getGeneratedItems(actor).filter((item) => {
     const legacy = Boolean(item.getFlag?.("world", "monsterForge"));
     const kind = item.getFlag?.(MODULE_ID, "kind");
-    if (kind === "boost" || kind === "custom-trait") return active.boosts;
+    if (kind === "boost") return active[boostSection({categoryId:item.getFlag?.(MODULE_ID,"category"),id:item.getFlag?.(MODULE_ID,"boostId")})];
+    if (kind === "custom-trait") return active[item.getFlag?.(MODULE_ID,"traitSection")??customTraitSection(item.getFlag?.(MODULE_ID,"customTrait"))];
     if (kind === "content") return active.content;
     if (kind === "other-action") return active.otherActions;
     if (legacy || !kind || ["attack", "tertiary", "multiattack"].includes(kind)) return active.attacks;
@@ -403,12 +404,16 @@ export async function applyPlan(actor, plan, options = {}) {
     : null;
   const previousForgeConfig = actor.getFlag(MODULE_ID, "forgeConfig") ?? null;
   const foundationUpdate = buildFoundationActorUpdate(actor, plan.foundation, sections, plan.config.npcFields, plan.identity);
+  const hasCoreFoundationUpdate = Object.keys(foundationUpdate).length > 0;
+  // Spellcasting writes belong to its own tab, and participate in the same undo transaction.
+  if(sections.spellcasting && plan.foundation?.config.mode==="apply" && plan.spellcastingAbility)
+    foundationUpdate["system.attributes.spellcasting"]=plan.spellcastingAbility;
   const equipmentUpdates=buildEquipmentUpdates(actor,plan.foundation,sections);
   const acEffectUpdates=retainedAcEffectUpdates(actor,foundationUpdate,priorItems.map(i=>i.id));
   const previousEquipment=equipmentUpdates.map(u=>({_id:u._id,"system.equipped":!!actor.items.get(u._id)?.system?.equipped}));
-  const includedBoosts = sections.boosts ? plan.boosts?.selected ?? [] : [];
+  const includedBoosts = (plan.boosts?.selected ?? []).filter(entry=>sections[boostSection(entry)]);
   const includedContent = sections.content ? plan.contentItems ?? [] : [];
-  const customTraits = sections.boosts ? normalizeCustomTraits(plan.config.customTraits) : [];
+  const customTraits = normalizeCustomTraits(plan.config.customTraits).filter(trait=>sections[customTraitSection(trait)]);
   const hasChanges = sections.attacks
     || (sections.otherActions && Object.values(plan.config.otherActions ?? {}).some((action) => action.enabled))
     || includedBoosts.length > 0
@@ -482,8 +487,10 @@ export async function applyPlan(actor, plan, options = {}) {
     if (Object.keys(foundationUpdate).length) {
       await actor.update(foundationUpdate);
       actorUpdated = true;
-      await actor.setFlag(MODULE_ID, FOUNDATION_FLAG, foundationFlagData(plan.foundation, sections));
-      foundationFlagUpdated = true;
+      if (hasCoreFoundationUpdate) {
+        await actor.setFlag(MODULE_ID, FOUNDATION_FLAG, foundationFlagData(plan.foundation, sections));
+        foundationFlagUpdated = true;
+      }
     }
     await actor.setFlag(MODULE_ID, "forgeConfig", clone(plan.config));
 

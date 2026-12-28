@@ -104,6 +104,7 @@ export function setBoostCatalogItems(items = []) {
   return getBoostCatalog();
 }
 
+export const boostSection = entry => entry?.categoryId==="spellcasting" || /^(caster\.|spell\.)/.test(entry?.id??"") ? "spellcasting" : "boosts";
 export function getBoostCatalog() {
   return { categories: catalogCategories, groups: catalogGroups, entries: catalogEntries, version: MODULE_VERSION, source: "compendium" };
 }
