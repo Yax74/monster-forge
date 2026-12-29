@@ -390,3 +390,43 @@ export function buildMultiattackItem(plan, createdWeapons, { idFactory, setId })
     }
   };
 }
+
+// Action rows share the legacy activity builders, but are keyed by stable draft IDs.
+export function buildCombatRowItem(row,plan,{idFactory,setId}){
+  const category=row.category==="onhit"?"special":row.category;
+  let data;
+  if(row.kind==="attack"){
+    data=buildWeaponItem(row.attack,plan,{idFactory,setId,role:row.id});
+    const activity=Object.values(data.system.activities).find(a=>a.type==="attack");
+    activity.activation={...activityActivation(category,row.description||""),value:category==="legendary"?row.legendaryCost:category==="action"?1:null};
+    if(row.cooldown!=="atWill"){
+      data.system.uses=row.cooldown==="recharge"?{spent:0,max:"1",recovery:[{period:"recharge",type:"recoverAll",formula:String(row.recharge)}]}:{spent:0,max:String(row.uses),recovery:[{period:row.cooldown==="shortRest"?"sr":"lr",type:"recoverAll"}]};
+      activity.consumption={targets:[{type:"itemUses",value:"1",target:""}]};
+    }
+  }else if(row.resolution==="utility"){
+    const id=idFactory();
+    data={name:row.name,type:"feat",img:"icons/svg/aura.svg",system:{type:{value:"monster"},description:{value:"<p>"+escapeHtml(row.description||row.name)+"</p>"},activities:{[id]:{_id:id,type:"utility",name:row.name,activation:{...activityActivation(category),value:category==="legendary"?row.legendaryCost:category==="action"?1:null}}}}};
+    if(row.cooldown!=="atWill"){data.system.uses=row.cooldown==="recharge"?{spent:0,max:"1",recovery:[{period:"recharge",type:"recoverAll",formula:String(row.recharge)}]}:{spent:0,max:String(row.uses),recovery:[{period:row.cooldown==="shortRest"?"sr":"lr",type:"recoverAll"}]};data.system.activities[id].consumption={targets:[{type:"itemUses",value:"1",target:""}]};}
+  }else{
+    data=buildOtherActionItem({...row,enabled:true},category,plan,{idFactory,setId});
+    if(row.category==="onhit"){const activity=Object.values(data.system.activities)[0];activity.activation=activityActivation("special","After a successful hit");}
+  }
+  data.name=row.name;
+  data.flags??={};data.flags[MODULE_ID]={...(data.flags[MODULE_ID]??{}),generated:true,kind:["action","onhit"].includes(row.category)?"attack":"other-action",role:row.id,actionId:row.id,setId,category:row.category};
+  if(row.description&&row.resolution!=="utility")data.system.description.value+="<p>"+escapeHtml(row.description)+"</p>";
+  return data;
+}
+export function buildRoutineItem(routine,items,{idFactory,setId,actorUuid}){
+  if(!routine.actions.length)return null;
+  // A single standalone action does not require an extra Multiattack item.
+  if(routine.actions.length===1&&routine.actions[0].count===1)return null;
+  const id=idFactory();
+  const clauses=routine.actions.map(row=>{
+    const item=items.get(row.id);
+    if(!item)throw Error("Missing routine action: "+row.name);
+    const uuid=item.uuid??actorUuid+".Item."+item._id;
+    return row.count+" × @UUID["+uuid+"]{"+escapeHtml(row.name)+"}";
+  });
+  return {name:routine.actions.length===1&&!routine.actions[0].routine?routine.name+" routine":routine.name,type:"feat",img:"icons/skills/melee/unarmed-punch-fist.webp",flags:{[MODULE_ID]:{generated:true,kind:"multiattack",role:routine.id,routineId:routine.id,setId}},
+    system:{type:{value:"monster"},description:{value:"<p>The creature uses "+clauses.join(" and ")+".</p>"},activities:{[id]:{_id:id,type:"utility",name:routine.name,activation:activityActivation("action")}}}};
+}

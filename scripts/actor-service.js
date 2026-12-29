@@ -1,3 +1,7 @@
+import { buildSpellcastingUpdate } from "./spellcasting.js";
+import { buildCombatRowItem, buildRoutineItem } from "./item-builder.js";
+import { mergeAppliedConfig, itemKey, reconcileItems, actualDigest } from "./reconcile.js";
+export {mergeAppliedConfig} from "./reconcile.js";
 import { nativeAcUpdate, averageHpFormula } from "./foundation.js";
 import { buildCustomTraitItem, buildNpcFieldsUpdate, normalizeCustomTraits, customTraitSection } from "./statblock.js";
 import { ABILITIES, DEFAULTS, MODULE_ID, MODULE_VERSION } from "./constants.js";
@@ -134,7 +138,8 @@ export function generatedItemsForSections(actor, sections) {
     const kind = item.getFlag?.(MODULE_ID, "kind");
     if (kind === "boost") return active[boostSection({categoryId:item.getFlag?.(MODULE_ID,"category"),id:item.getFlag?.(MODULE_ID,"boostId")})];
     if (kind === "custom-trait") return active[item.getFlag?.(MODULE_ID,"traitSection")??customTraitSection(item.getFlag?.(MODULE_ID,"customTrait"))];
-    if (kind === "content") return active.content;
+    if (kind === "content") return item.type==="spell"?active.spellcasting:active.content;
+    if (kind === "spell") return active.spellcasting;
     if (kind === "other-action") return active.otherActions;
     if (legacy || !kind || ["attack", "tertiary", "multiattack"].includes(kind)) return active.attacks;
     return false;
@@ -291,41 +296,43 @@ export function getExistingOffensiveItems(actor) {
   });
 }
 
-function averageDamagePart(part, abilityMod = 0) {
-  const number = Number(part?.number);
-  const denomination = Number(part?.denomination);
-  if (number > 0 && denomination > 0) {
-    const bonus = Number(part?.bonus) || 0;
-    const ability = /@abilities\.(str|dex|con|int|wis|cha)\.mod/.exec(String(part?.bonus ?? ""))?.[1];
-    return number * (denomination + 1) / 2 + bonus + (ability ? abilityMod : 0);
+export function averageDamageFormula(formula,mods={}){
+  const source=String(formula??"").replace(/\s+/g,"");
+  if(!source)return 0;
+  const re=/([+-]?)(?:(\d+)d(\d+)|(\d+(?:\.\d+)?)|@abilities\.(str|dex|con|int|wis|cha)\.mod|@mod)/gy;
+  let pos=0,total=0;
+  while(pos<source.length){
+    re.lastIndex=pos;const m=re.exec(source);if(!m||pos>0&&!m[1])return null;
+    const v=m[2]?Number(m[2])*(Number(m[3])+1)/2:m[4]?Number(m[4]):m[5]?Number(mods[m[5]])||0:Number(mods.mod)||0;
+    total+=(m[1]==="-"?-1:1)*v;pos=re.lastIndex;
   }
-  const formula = String(part?.custom?.formula ?? part?.formula ?? "");
-  if (!formula) return 0;
-  const dice = [...formula.matchAll(/(\d+)d(\d+)/gi)].reduce((sum, match) => sum + Number(match[1]) * (Number(match[2]) + 1) / 2, 0);
-  const constants = [...formula.matchAll(/(?:^|[+\-]\s*)(\d+(?:\.\d+)?)(?!\s*d)/gi)].reduce((sum, match) => sum + Number(match[1]), 0);
-  const ability = /@abilities\.(str|dex|con|int|wis|cha)\.mod/.exec(formula)?.[1];
-  return dice + constants + (ability ? abilityMod : 0);
+  return total;
+}
+function averageDamagePart(part, abilityMod = 0, mods={}){
+  if(!part)return 0;
+  const values={...mods,mod:abilityMod};
+  if(part.custom?.enabled||part.custom?.formula&&!part.number)return averageDamageFormula(part.custom.formula,values);
+  if(part.formula)return averageDamageFormula(part.formula,values);
+  const number=Number(part.number)||0,die=Number(part.denomination)||0;
+  const bonus=averageDamageFormula(part.bonus,values);
+  return bonus===null?null:number*(die+1)/2+bonus;
+}
+export function estimateItemDamage(item,abilityMods={}){
+  const activities=activityValues(item).filter(a=>a.type==="attack"||hasDamageParts(a));
+  const estimate=(activity)=>{
+    const ability=activity?.attack?.ability||item.system?.ability||"str",mod=Number(abilityMods[ability])||0;
+    const base=activity?.damage?.includeBase===false?0:averageDamagePart(item.system?.damage?.base,mod,abilityMods);
+    const parts=Array.isArray(activity?.damage?.parts)?activity.damage.parts:[];
+    const values=parts.map(p=>averageDamagePart(p,mod,abilityMods));
+    return base===null||values.includes(null)?null:Math.max(0,base+values.reduce((s,v)=>s+v,0));
+  };
+  const values=activities.length?activities.map(estimate):[estimate(null)];
+  return values.includes(null)?null:Math.max(0,...values);
 }
 
 /** A deliberately conservative estimate: each offensive item is assumed usable once per round. */
-export function estimateExistingDpr(actor) {
-  const abilityMods = getAbilityMods(actor);
-  return Math.round(getExistingOffensiveItems(actor).reduce((total, item) => {
-    const activities = activityValues(item).filter((activity) => activity.type === "attack" || hasDamageParts(activity));
-    const estimates = activities.map((activity) => {
-      const ability = activity.attack?.ability ?? item.system?.ability ?? "str";
-      const abilityMod = Number(abilityMods[ability]) || 0;
-      const parts = Array.isArray(activity.damage?.parts) ? activity.damage.parts : [];
-      const base = item.system?.damage?.base;
-      const baseAverage = activity.damage?.includeBase === false ? 0 : averageDamagePart(base, abilityMod);
-      return baseAverage + parts.reduce((sum, part) => sum + averageDamagePart(part, abilityMod), 0);
-    });
-    if (!activities.length) {
-      const base = item.system?.damage?.base;
-      return total + averageDamagePart(base, Number(abilityMods[item.system?.ability ?? "str"]) || 0);
-    }
-    return total + Math.max(0, ...estimates);
-  }, 0));
+export function estimateExistingDpr(actor,excluded=new Set()) {
+  return Math.round(getExistingOffensiveItems(actor).filter(i=>!excluded.has(i.uuid)&&!excluded.has(i.id)).reduce((total,item)=>total+(estimateItemDamage(item,getAbilityMods(actor))??0),0));
 }
 
 function assertWritableNpc(actor) {
@@ -392,6 +399,7 @@ async function writeAcEffectUpdates(actor, records, field) {
 
 export async function applyPlan(actor, plan, options = {}) {
   assertWritableNpc(actor);
+  if(plan.combat)return applyModernPlan(actor,plan,options);
   const sections = activeSections(options.sections ?? plan.config.sections);
   if (!Object.values(sections).some(Boolean)) {
     throw new Error("Enable at least one section before forging the NPC.");
@@ -549,6 +557,7 @@ export async function undoLastOperation(actor) {
   const createdIds = (operation.createdIds ?? []).filter((id) => actor.items.get(id));
   if (createdIds.length) await actor.deleteEmbeddedDocuments("Item", createdIds);
   const restored = await restoreItems(actor, operation.previousItems ?? []);
+  if(operation.previousUpdatedItems?.length)await actor.updateEmbeddedDocuments("Item",clone(operation.previousUpdatedItems),{diff:false,recursive:false});
   const actorRestore = restoreUpdate(operation.previousActorValues ?? {});
   if (Object.keys(actorRestore).length) await actor.update(actorRestore);
   if(operation.previousEquipment?.length)await actor.updateEmbeddedDocuments("Item",operation.previousEquipment.filter(u=>actor.items.get(u._id)));
@@ -625,4 +634,99 @@ export function resolveTargetActor() {
   }
 
   throw new Error("Select one NPC token or open an NPC sheet first.");
+}
+
+async function applyModernPlan(actor,plan,options={}){
+  const sections=activeSections(options.sections??plan.config.sections),append=plan.config.applyMode==="append";
+  if(!Object.values(sections).some(Boolean))throw Error("Enable at least one tab.");
+  const previousConfig=actor.getFlag(MODULE_ID,"forgeConfig")??null,previousFoundation=actor.getFlag(MODULE_ID,FOUNDATION_FLAG)??null;
+  const prior=append?[]:generatedItemsForSections(actor,sections).map(i=>i.toObject());
+  const update=buildFoundationActorUpdate(actor,plan.foundation,sections,plan.config.npcFields,plan.identity);
+  const core=Object.keys(update).length>0;
+  if(sections.spellcasting&&plan.config.spellcasting)Object.assign(update,buildSpellcastingUpdate(actor,plan.config.spellcasting,plan.spellcastingAbility));
+  if(sections.otherActions){
+    const oldLegendary=prior.some(i=>i.flags?.[MODULE_ID]?.category==="legendary"||i.flags?.[MODULE_ID]?.role==="legendary");
+    const legendary=plan.combat.rows.some(r=>r.category==="legendary");
+    if(legendary||oldLegendary){
+      const max=legendary?plan.combat.config.legendaryPool:0;
+      update["system.resources.legact.max"]=max;
+      const spent=Number(actor.system?.resources?.legact?.spent)||0;
+      if(spent>max)update["system.resources.legact.spent"]=max;
+    }
+    if(plan.combat.rows.some(r=>r.category==="lair")){update["system.resources.lair.value"]=true;update["system.resources.lair.initiative"]=20;}
+  }
+  // Avoid rewriting current values for fields that haven't changed.
+  const source=actorSource(actor);
+  for(const [path,value] of Object.entries(update)){
+    const live=getProperty(source,path);
+    if(JSON.stringify(live)===JSON.stringify(value)){delete update[path];continue;}
+    // HP and spent resources change during play; compare authored data, not counters.
+    if(plan.openActorSource&&!plan.config.overwriteEdited&&!/^(system\.attributes\.hp\.value|system\.spells\.spell\d+\.value|system\.resources\..+\.spent)$/.test(path)){
+      const initial=getProperty(plan.openActorSource,path);
+      if(JSON.stringify(initial)!==JSON.stringify(live))throw Error("Actor field changed since opening Forge: "+path+". Reopen the actor or enable overwrite in settings.");
+    }
+  }
+  const previousActorValues=captureActorValues(actor,update);
+  const equipmentUpdates=buildEquipmentUpdates(actor,plan.foundation,sections);
+  const previousEquipment=equipmentUpdates.map(u=>({_id:u._id,"system.equipped":!!actor.items.get(u._id)?.system?.equipped}));
+  const setId=randomId(),buildOptions={idFactory:randomId,setId};
+  const desired=[],mapped=new Map(),oldByKey=new Map(prior.map(i=>[itemKey(i),i]));
+  const add=data=>{
+    const old=oldByKey.get(itemKey(data));data._id=old?._id??randomId();desired.push(data);return data;
+  };
+  const spellBySource=new Map();
+  for(const spell of plan.spellItems??[])spellBySource.set(spell.flags[MODULE_ID].sourceUuid,add(spell));
+  const findExisting=uuid=>Array.from(actor.items.values()).find(i=>i.uuid===uuid||i.getFlag?.(MODULE_ID,"sourceUuid")===uuid);
+  for(const row of plan.combat.rows){
+    if(row.kind!=="reference"){mapped.set(row.id,add(buildCombatRowItem(row,plan,buildOptions)));continue;}
+    const selectedSpell=spellBySource.get(row.sourceUuid);
+    const existing=findExisting(row.sourceUuid);
+    if(selectedSpell){mapped.set(row.id,selectedSpell);continue;}
+    if(existing&&!prior.some(i=>i._id===existing.id)){mapped.set(row.id,existing);continue;}
+    const raw=clone(plan.referenceItems?.get(row.sourceUuid));
+    if(!raw)throw Error("Combat reference unavailable: "+row.name);
+    if(raw.type==="spell")throw Error("Add "+row.name+" to Spellcasting and apply that tab as well, or reference an existing actor spell.");
+    delete raw._id;raw.flags??={};raw.flags[MODULE_ID]={...(raw.flags[MODULE_ID]??{}),generated:true,kind:["action","onhit"].includes(row.category)?"attack":"other-action",role:row.id,actionId:row.id,category:row.category,sourceUuid:row.sourceUuid,setId};
+    mapped.set(row.id,add(raw));
+  }
+  for(const routine of plan.combat.routines){const item=buildRoutineItem(routine,mapped,{...buildOptions,actorUuid:actor.uuid??"Actor."+actor.id});if(item)add(item);}
+  const acOverride=Object.hasOwn(update,"system.attributes.ac.override")?Number.isFinite(update["system.attributes.ac.override"]):Number.isFinite(actor._source?.system?.attributes?.ac?.override);
+  const boosts=(plan.boosts?.selected??[]).filter(e=>sections[boostSection(e)]);
+  for(const e of boosts)add(prepareBoostItemData(e,{...buildOptions,plan,acOverride}));
+  for(const t of normalizeCustomTraits(plan.config.customTraits).filter(t=>sections[customTraitSection(t)])){const data=buildCustomTraitItem(t,{...buildOptions,acOverride});if(data)add(data);}
+  if(sections.content)for(const i of plan.contentItems??[])add(clone(i));
+  const diff=reconcileItems(prior,desired,{idFactory:randomId,append,overwrite:plan.config.overwriteEdited});
+  const oldUpdated=prior.filter(i=>diff.updated.some(u=>u._id===i._id));
+  const priorDeleted=diff.removed;
+  const acEffectUpdates=retainedAcEffectUpdates(actor,update,[...priorDeleted,...oldUpdated].map(i=>i._id));
+  const nextConfig=mergeAppliedConfig(previousConfig,plan.config,sections);
+  if(!Object.keys(update).length&&!diff.created.length&&!diff.updated.length&&!diff.removed.length&&!equipmentUpdates.length&&!acEffectUpdates.length&&JSON.stringify(previousConfig)===JSON.stringify(nextConfig))return {created:[],updated:0,replaced:0,actorUpdated:false,boosts:boosts.length,content:0,attacks:0,sections};
+  let created=[],updated=[],deleted=false,actorUpdated=false,equipmentChanged=false,effectsAttempted=false,foundationFlagUpdated=false;
+  try{
+    if(diff.created.length)created=await actor.createEmbeddedDocuments("Item",diff.created,{keepId:true});
+    if(diff.updated.length){updated=diff.updated;await actor.updateEmbeddedDocuments("Item",diff.updated,{diff:false,recursive:false});}
+    if(priorDeleted.length){await actor.deleteEmbeddedDocuments("Item",priorDeleted.map(i=>i._id));deleted=true;}
+    // Store the exact native source fingerprint after Foundry has filled defaults.
+    for(const id of [...created.map(i=>i.id),...updated.map(i=>i._id)]){
+      const item=actor.items.get(id);if(item?.setFlag)await item.setFlag(MODULE_ID,"appliedDigest",actualDigest(item.toObject()));
+    }
+    if(equipmentUpdates.length){equipmentChanged=true;await actor.updateEmbeddedDocuments("Item",equipmentUpdates);}
+    if(acEffectUpdates.length){effectsAttempted=true;await writeAcEffectUpdates(actor,acEffectUpdates,"after");}
+    if(Object.keys(update).length){await actor.update(update);actorUpdated=true;}
+    if(core){await actor.setFlag(MODULE_ID,FOUNDATION_FLAG,foundationFlagData(plan.foundation,sections));foundationFlagUpdated=true;}
+    await actor.setFlag(MODULE_ID,"forgeConfig",nextConfig);
+    const operation={timestamp:Date.now(),action:"apply",mode:plan.config.applyMode,sections,createdIds:created.map(i=>i.id),previousItems:priorDeleted,previousUpdatedItems:oldUpdated,previousActorValues,previousFoundation,previousForgeConfig:previousConfig,previousEquipment,previousAcEffects:acEffectUpdates};
+    await actor.setFlag(MODULE_ID,LAST_OPERATION_FLAG,operation);
+    return {created,updated:updated.length,replaced:priorDeleted.length,actorUpdated,boosts:boosts.length,content:plan.contentItems?.length??0,attacks:plan.combat.rows.filter(r=>r.kind==="attack").length,sections};
+  }catch(error){
+    const surviving=diff.created.map(i=>i._id).filter(id=>actor.items.get(id));if(surviving.length)await actor.deleteEmbeddedDocuments("Item",surviving).catch(()=>{});
+    if(updated.length)await actor.updateEmbeddedDocuments("Item",oldUpdated,{diff:false,recursive:false}).catch(()=>{});
+    const missing=priorDeleted.filter(i=>!actor.items.get(i._id));if(missing.length)await restoreItems(actor,missing).catch(()=>{});
+    if(actorUpdated)await actor.update(restoreUpdate(previousActorValues)).catch(()=>{});
+    if(equipmentChanged)await actor.updateEmbeddedDocuments("Item",previousEquipment).catch(()=>{});
+    if(effectsAttempted)await writeAcEffectUpdates(actor,acEffectUpdates,"before").catch(()=>{});
+    if(foundationFlagUpdated)await restoreFoundationFlag(actor,previousFoundation).catch(()=>{});
+    await restoreForgeConfig(actor,previousConfig).catch(()=>{});
+    throw error;
+  }
 }

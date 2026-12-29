@@ -347,7 +347,7 @@ function actorSaveDc(profile, ability) {
   return 8 + profile.proficiency + (Number(profile.abilityMods[ability]) || 0);
 }
 
-function planAttack(attack, allocatedDpr, actorProfile) {
+export function planAttack(attack, allocatedDpr, actorProfile) {
   const weapon = resolveWeapon(attack);
   const abilityMod = Number(actorProfile.abilityMods[weapon.ability]) || 0;
   const targetPerHit = allocatedDpr / attack.count;
@@ -411,10 +411,10 @@ export function buildDamagePlan(inputConfig = {}, actorData = {}, foundationBenc
   const otherActionEntries = config.sections.otherActions
     ? Object.entries(config.otherActions).filter(([, action]) => action.enabled)
     : [];
-  const requestedShares = otherActionEntries.reduce((sum, [, action]) => sum + action.share, 0);
+  const requestedShares = otherActionEntries.reduce((sum, [key, action]) => sum + (key==="action"?0:action.share), 0);
   const shareScale = requestedShares > 95 ? 95 / requestedShares : 1;
   const otherActions = Object.fromEntries(otherActionEntries.map(([key, action]) => {
-    const share = roundHalf(action.share * shareScale);
+    const share = key==="action"?roundHalf(Math.max(0,100-Math.min(95,requestedShares))):roundHalf(action.share * shareScale);
     const targetDpr = roundHalf(Math.max(0, target - tertiaryAverage) * share / 100);
     const perRoundLimit = key === "legendary"
       ? Math.floor(action.legendaryPool / action.legendaryCost)
@@ -435,7 +435,7 @@ export function buildDamagePlan(inputConfig = {}, actorData = {}, foundationBenc
     const averagePerRound = roundHalf(Math.max(0, (dice * dieAverage(action.die) * saveMultiplier * targetCount + attackModifier) * expectedUsesPerRound));
     return [key, { ...action, dice, recommendedDice, share, targetDpr, expectedUsesPerRound, averagePerRound, variance: roundHalf(averagePerRound - targetDpr) }];
   }));
-  const otherActionBudget = Object.values(otherActions).reduce((sum, action) => sum + action.targetDpr, 0);
+  const otherActionBudget = Object.entries(otherActions).reduce((sum, [key,action]) => sum + (key==="action"?0:action.targetDpr), 0);
   const weaponBudget = Math.max(0, target - tertiaryAverage - otherActionBudget);
   const alternative = config.secondaryEnabled && config.secondaryMode === "alternative";
   const primaryShare = config.secondaryEnabled && !alternative ? config.splitPrimary / 100 : 1;
@@ -448,7 +448,9 @@ export function buildDamagePlan(inputConfig = {}, actorData = {}, foundationBenc
     : alternative
       ? Math.max(primary.averagePerRound, secondary?.averagePerRound ?? 0)
       : primary.averagePerRound + (secondary?.averagePerRound ?? 0);
-  const otherActionAchieved = roundHalf(Object.values(otherActions).reduce((sum, action) => sum + action.averagePerRound, 0));
+  const alternativeMain=otherActions.action?.averagePerRound??0;
+  const additive=roundHalf(Object.entries(otherActions).reduce((sum, [key,action])=>sum+(key==="action"?0:action.averagePerRound),0));
+  const otherActionAchieved=roundHalf(additive+(config.sections.attacks?Math.max(0,alternativeMain-weaponAchieved-tertiaryAverage):alternativeMain));
   const generatedAchieved = roundHalf(weaponAchieved + tertiaryAverage + otherActionAchieved);
   const achieved = roundHalf(existingDpr + generatedAchieved);
   const variance = roundHalf(achieved - benchmarkTarget);

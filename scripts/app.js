@@ -1,4 +1,9 @@
-import { readNpcFields, npcFieldsContext, parseNpcFields, normalizeCustomTraits } from "./statblock.js";
+import { migrateCombat, normalizeCombat, buildCombatPlan } from "./combat.js";
+import { readSpellcasting, normalizeSpellcasting, prepareSpellItem, buildSpellcastingUpdate } from "./spellcasting.js";
+import { installActionControls } from "./action-ui.js";
+import { actualDigest } from "./reconcile.js";
+import { buildFoundationActorUpdate, estimateItemDamage } from "./actor-service.js";
+import { readNpcFields, npcFieldsContext, parseNpcFields, normalizeCustomTraits, customTraitSection } from "./statblock.js";
 import { installStatblockControls, updateStatblockView } from "./statblock-ui.js";
 import {
   ABILITIES,
@@ -122,6 +127,7 @@ function availableItemPacks() {
 }
 
 let compendiumLibraryItems = [];
+const referencedItems=new Map();
 
 export async function refreshCompendiumLibrary() {
   const items = [];
@@ -131,6 +137,7 @@ export async function refreshCompendiumLibrary() {
     items.push(...await pack.getDocuments());
   }
   compendiumLibraryItems = items;
+  for(const item of items)referencedItems.set(item.uuid,item);
   setSpeciesProfileItems(items.filter((item) => item.getFlag(MODULE_ID, "library")?.kind === "species-profile"));
   setBoostCatalogItems(items.filter((item) => item.getFlag(MODULE_ID, "library")?.kind === "boost"));
 }
@@ -177,6 +184,8 @@ async function buildContext(actor, config, isNewNpc = false) {
   const equipment=Array.from(actor.items?.values?.()??actor.items??[]).filter(i=>i.type==="equipment");
   const equipmentOptions=(shield)=>options([["","Keep equipped"],["none","None"],...equipment.filter(i=>shield?i.system?.type?.value==="shield":["light","medium","heavy"].includes(i.system?.type?.value)).map(i=>[i.id,i.name+(i.system?.equipped?" (equipped)":"")])],config.foundation.acEquipment?.[shield?"shield":"armor"]??"");
   return {
+    combatJson:JSON.stringify(migrateCombat(config)),
+    spellcastingJson:JSON.stringify(readSpellcasting(actor,config.spellcasting)),
     npcFields: npcFieldsContext(readNpcFields(actor)),
     customTraitsJson: JSON.stringify(normalizeCustomTraits(config.customTraits)),
     importedContent,
@@ -399,6 +408,8 @@ export function parseForgeForm(form) {
       img: field(data, "newNpc.img", ""),
       addSpeciesTraits: data.has("newNpc.addSpeciesTraits")
     },
+    combat: data.has("combatJson")?normalizeCombat(field(data,"combatJson","{}")):undefined,
+    spellcasting: data.has("spellcastingJson")?normalizeSpellcasting(field(data,"spellcastingJson","{}")):undefined,
     selectedContent: [...new Set(data.getAll("content.items"))],
     customTraits: normalizeCustomTraits(field(data, "customTraits", "[]")),
     npcFields: parseNpcFields(data),
@@ -464,6 +475,7 @@ export function parseForgeForm(form) {
       timing: field(data, "burningDamage.timing", "end")
     },
     applyMode: field(data, "applyMode", "replace"),
+    overwriteEdited: data.has("overwriteEdited"),
     secondaryEnabled: data.has("secondaryEnabled"),
     secondaryMode: field(data, "secondaryMode", "combined"),
     splitPrimary: numberField(data, "splitPrimary", 60),
@@ -601,7 +613,7 @@ function buildForgePlan(config, actor) {
   const { newNpc: identity, ...forgeConfig } = config;
   config = forgeConfig;
   const enteredExistingDpr = config.existingDpr;
-  const existingEstimate = estimateExistingDpr(actor);
+  const existingEstimate = estimateExistingDpr(actor,new Set((config.combat?.actions??[]).filter(a=>a.kind==="reference").map(a=>a.sourceUuid)));
   config = {
     ...config,
     existingDpr: config.reserveExistingDpr
@@ -625,17 +637,35 @@ function buildForgePlan(config, actor) {
   plan.boosts = selectBoosts(plan.config.boosts, { actor });
   plan.boosts.applied = plan.boosts.selected.filter(entry=>config.sections[boostSection(entry)]);
   plan.boosts.impact = calculateBoostImpact(plan.boosts.applied, { actorProfile, foundation, plan });
-  // Progression is a marker Item at this stage, not an automatic slot/level calculation.
+  // Progression is advisory. Effective level and slot management are independently editable.
   const caster=plan.boosts.selected.find(entry=>entry.kind==="caster");
   const explicit=foundation.config.castingAbility!=="auto"?foundation.config.castingAbility:null;
   const rawAbility=actor?._source?.system?.attributes?.spellcasting??actor?.system?.attributes?.spellcasting;
-  plan.spellcastingAbility=explicit??foundation.casting.ability??(caster?(rawAbility||"int"):null);
-  plan.spellcastingPreviewAbility=config.sections.spellcasting && foundation.config.mode==="apply" ? plan.spellcastingAbility??rawAbility : rawAbility;
+  plan.spellcastingAbility=explicit??foundation.casting.ability??(caster||["level","innate"].includes(config.spellcasting?.mode)?(rawAbility||"int"):null);
+  plan.spellcastingPreviewAbility=config.sections.spellcasting ? (config.spellcasting?.mode==="none"?"":plan.spellcastingAbility??rawAbility) : rawAbility;
 
   const removed = new Set(config.applyMode==="replace"?generatedItemsForSections(actor, config.sections).map(item=>item.id):[]);
   plan.retainedPreviewItems = Array.from(actor.items?.values?.()??actor.items??[]).filter(item=>!removed.has(item.id));
   plan.selectedPreviewItems = config.sections.content?compendiumLibraryItems.filter(item=>config.selectedContent?.includes(item.uuid)):[];
 
+  if(config.combat){
+    plan.liveSpellSlots=Array.from({length:9},(_,i)=>actor.system?.spells?.["spell"+(i+1)]??{});
+    plan.combat=buildCombatPlan(config.combat,plan,{estimateReference:uuid=>{
+      const item=referencedItems.get(uuid)??Array.from(actor.items?.values?.()??actor.items??[]).find(i=>i.uuid===uuid||i.getFlag?.(MODULE_ID,"sourceUuid")===uuid);
+      if(!item)return null;
+      const damage=estimateItemDamage(item,effectiveProfile.abilityMods);
+      if(damage===null)return null;
+      const activities=Array.from(item.system?.activities?.values?.()??Object.values(item.system?.activities??{}));
+      const multiplier=activities.some(a=>a.type==="attack")?.65:activities.some(a=>a.type==="save")?(activities.some(a=>a.damage?.onSave==="half")?.75:.5):1;
+      return {damage,multiplier};
+    }});
+    plan.generatedAchieved=plan.combat.average;plan.achieved=Math.round((plan.generatedAchieved+plan.existingDpr)*2)/2;plan.variance=Math.round((plan.achieved-plan.benchmarkTarget)*2)/2;
+    plan.warnings=plan.combat.warnings;
+    if(config.spellcasting?.spells?.length&&config.sections.spellcasting){
+      const unbudgeted=config.spellcasting.spells.filter(s=>!config.combat.actions.some(a=>a.sourceUuid===s.uuid));
+      if(unbudgeted.length)plan.warnings.push("Spells not included in a combat routine are outside the DPR estimate: "+unbudgeted.map(s=>s.name).join(", "));
+    }
+  }
   return { actorProfile, effectiveProfile, foundation, plan };
 }
 
@@ -907,6 +937,20 @@ function updatePreview(root, actor) {
   }
 
   updateStatblockView(root, form, config, foundation, plan, name => activateTab(root,name), actor);
+  if(plan.combat){
+    const c=plan.combat;
+    setText(root,"[data-preview='attacks']",c.routines.length+" main option(s)");
+    setText(root,"[data-preview='routine']","Main routines: use one option; alternative bonus/reaction/lair/legendary options are not summed.");
+    setText(root,"[data-preview='primary']",c.routines.map(r=>r.name+" "+Math.round(r.average*10)/10).join(" · ")||"None");
+    setText(root,"[data-preview='secondary']",c.rows.filter(r=>!["action","onhit"].includes(r.category)).map(r=>r.name+" "+r.average).join(" · ")||"None");
+    setText(root,"[data-preview='tertiary']",c.rows.filter(r=>r.category==="onhit").map(r=>r.name+" "+r.average).join(" · ")||"None");
+    setText(root,"[data-preview='budget-breakdown']",c.average+" estimated generated DPR + "+plan.existingDpr+" reserved = "+plan.achieved+" / "+plan.benchmarkTarget);
+    const attackRows=c.rows.filter(r=>r.attack);
+    setText(root,"[data-preview='accuracy']",attackRows.map(r=>r.name+" "+signed(config.accuracyMode==="cr"?plan.suggestedAttackBonus:r.attack.attackBonus)).join(" · ")||"No generated attack rolls");
+    setText(root,"[data-sheet-expected-dpr]",c.expected+" / round · "+Math.round(c.expected*30)/10+" / 3 rounds");
+  }
+  updateChangeReview(root,actor,plan);
+
   return plan;
 }
 
@@ -998,6 +1042,8 @@ function applyProfileToForm(form, config) {
       path === "sections.combat" ? Boolean(flat["sections.attacks"]||flat["sections.otherActions"]) : flat[path];
     if(element.name === "npcFields.present"){element.checked = config.npcFields !== null; continue;}
     if(element.name.startsWith("npcFields.") && !config.npcFields) continue;
+    if (element.name === "combatJson") {element.value=JSON.stringify(migrateCombat(config));continue;}
+    if (element.name === "spellcastingJson") {element.value=JSON.stringify(normalizeSpellcasting(config.spellcasting));continue;}
     if (element.name === "customTraits") { element.value = JSON.stringify(config.customTraits ?? []); continue; }
     if (element.multiple && Array.isArray(value)) { for (const option of element.options) option.selected = value.includes(option.value); continue; }
     if (element.type === "checkbox") {
@@ -1028,21 +1074,34 @@ function updateAutoTraitSummary(root, form) {
   }
 }
 
+const dialogBaselines=new WeakMap();
+function snapshotActor(actor){return structuredClone(actor._source??{name:actor.name,img:actor.img,system:actor.system,flags:actor.flags??{}});}
 function attachListeners(_event, dialog, actor) {
   const root = dialog.element;
   const form = dialog.form ?? root.querySelector("form");
   if (!form) return;
-  const statblockDraft=()=>{const c=parseForgeForm(form);return JSON.stringify({cr:c.cr,foundation:c.foundation,npcFields:c.npcFields,identity:c.newNpc});};
-  let savedStatblock=statblockDraft();
-  const refreshDirty=()=>{const notice=root.querySelector("[data-statblock-dirty]");if(notice)notice.hidden=statblockDraft()===savedStatblock;};
-  form.addEventListener("mf-statblock-saved",()=>{savedStatblock=statblockDraft();refreshDirty();});
-  const preview = () => {
-    updateContentControls(root, form);
-    updateAutoTraitSummary(root, form);
-    updatePreview(root, actor);
+  dialogBaselines.set(form,snapshotActor(actor));
+  const drafts=()=>{
+    const c=parseForgeForm(form), boostEntries=Object.entries(c.boosts.selections??{});
+    const spellGroups=new Set(getBoostCatalog().groups.filter(g=>g.options.some(o=>boostSection(o)==="spellcasting")).map(g=>g.id));
+    const pick=spell=>Object.fromEntries(boostEntries.filter(([k])=>spellGroups.has(k)===spell));
+    return {statblock:JSON.stringify({cr:c.cr,foundation:{...c.foundation,castingAbility:undefined},npcFields:c.npcFields,identity:c.newNpc}),traits:JSON.stringify({selections:pick(false),names:c.boosts.names,content:c.selectedContent,custom:c.customTraits.filter(t=>customTraitSection(t)==="boosts")}),spellcasting:JSON.stringify({selections:pick(true),castingAbility:c.foundation.castingAbility,spellcasting:c.spellcasting,custom:c.customTraits.filter(t=>customTraitSection(t)==="spellcasting")}),combat:JSON.stringify({combat:c.combat,accuracyMode:c.accuracyMode,saveDcMode:c.saveDcMode,roleModifier:c.roleModifier,reserveExistingDpr:c.reserveExistingDpr,existingDpr:c.existingDpr,riderAutomation:c.riderAutomation,burningDamage:c.burningDamage})};
+  };
+  const savedDrafts=drafts();
+  const refreshDirty=()=>{const current=drafts();for(const [tab,value] of Object.entries(current)){const target=root.querySelector('[data-tab-target="'+(tab==="traits"?"boosts":tab)+'"]');target?.classList.toggle("mf-tab-dirty",value!==savedDrafts[tab]);}const notice=root.querySelector("[data-statblock-dirty]");if(notice)notice.hidden=current.statblock===savedDrafts.statblock;};
+  form.addEventListener("mf-sections-saved",e=>{const current=drafts();for(const tab of e.detail)savedDrafts[tab]=current[tab];refreshDirty();});
+  let actionControls;
+  const preview=()=>{
+    updateContentControls(root,form);updateAutoTraitSummary(root,form);
+    const plan=updatePreview(root,actor);
+    actionControls?.render(plan);
     refreshDirty();
   };
-  installStatblockControls(root, form, {preview, activate: name => activateTab(root,name), readConfig: () => parseForgeForm(form)});
+  installStatblockControls(root,form,{preview,activate:name=>activateTab(root,name),readConfig:()=>parseForgeForm(form)});
+  actionControls=installActionControls(root,form,{preview,library:()=>compendiumLibraryItems,actorItems:()=>Array.from(actor.items?.values?.()??actor.items??[]),onItem:item=>referencedItems.set(item.uuid,item)});
+  // Hydrate references restored from profiles or earlier drafts even when a pack is not linked.
+  const hydrate=async()=>{const c=parseForgeForm(form);for(const uuid of [...(c.combat?.actions??[]).map(a=>a.sourceUuid),...(c.spellcasting?.spells??[]).map(s=>s.uuid)].filter(Boolean))if(!referencedItems.has(uuid)){try{const item=await fromUuid(uuid);if(item)referencedItems.set(uuid,item);}catch{}}preview();};
+  hydrate();form.addEventListener("mf-profile-loaded",hydrate);
   const speciesPicker=root.querySelector("[data-new-species-picker]");
   if(speciesPicker)speciesPicker.disabled=form.elements.namedItem("newNpc.creatureType")?.value!=="humanoid";
 
@@ -1053,8 +1112,8 @@ function attachListeners(_event, dialog, actor) {
       button.disabled = true;
       try {
         const result = await applyForgeSelection(form, actor, section);
-        ui.notifications.info(`Monster Forge applied ${result.created.length} Item(s) and updated enabled fields for this tab on ${actor.name}.`);
-        refreshManagementState(root,actor);
+        ui.notifications.info(`Monster Forge applied this tab to ${actor.name}: ${result.created.length} added, ${result.updated??0} updated, ${result.replaced} removed.`);
+        refreshManagementState(root,actor);preview();
       } catch (error) {
         console.error(`${MODULE_ID} | Failed to apply ${section}.`, error);
         ui.notifications.error(`Monster Forge: ${error.message}`);
@@ -1205,6 +1264,10 @@ function attachListeners(_event, dialog, actor) {
     const follow = form.elements.namedItem("followCrAttacks");
     const shouldSync = follow?.checked && ["cr", "secondaryEnabled", "secondaryMode", "splitPrimary", "followCrAttacks"].includes(event.target?.name);
     if (shouldSync) syncRecommendation();
+    if(event.target?.name==="cr"&&form.elements.namedItem("combatJson")){
+      const c=normalizeCombat(form.elements.namedItem("combatJson").value);
+      if(c.followCount){for(const r of new Set(c.actions.filter(a=>a.category==="action"&&a.routine).map(a=>a.routine))){const main=c.actions.filter(a=>a.category==="action"&&a.routine===r);if(main.every(a=>a.kind==="attack")){const total=Math.max(getCrStats(event.target.value).recommendedAttacks,main.length);main.forEach((a,i)=>a.count=1+Math.floor((total-main.length)/main.length)+(i<(total-main.length)%main.length?1:0));}}form.elements.namedItem("combatJson").value=JSON.stringify(c);}
+    }
     preview();
   });
 
@@ -1222,13 +1285,7 @@ function attachListeners(_event, dialog, actor) {
   for(const control of root.querySelectorAll("[data-action='clear-boosts']"))control.addEventListener("click", async () => {
     clearBoostSelects(root,control.dataset.boostScope??"boosts");
     preview();
-    // Clearing is an explicit preference; save it immediately so closing the
-    // dialog cannot let generated actor items repopulate the selection later.
-    const saved = {
-      ...(game.settings.get(MODULE_ID, "defaults") ?? {}),
-      boosts: parseForgeForm(form).boosts
-    };
-    await game.settings.set(MODULE_ID, "defaults", clientDefaultsFrom(saved));
+
   });
 
   for (const button of root.querySelectorAll("[data-tab-target]")) {
@@ -1261,6 +1318,7 @@ function attachListeners(_event, dialog, actor) {
     if (!confirmed) return;
     try {
       const result = await undoLastOperation(actor);
+      dialogBaselines.set(form,snapshotActor(actor));
       if (result.undone) {
         const actorText = result.actorRestored ? " Actor foundation stats were restored." : "";
         ui.notifications.info(`Monster Forge: removed ${result.removed} and restored ${result.restored} item(s).${actorText}`);
@@ -1308,9 +1366,12 @@ async function applyForgeSelection(form, actor, onlySection = null) {
   const {plan}=buildForgePlan({...parsed,sections:applySections},actor);
   plan.config.sections=parsed.sections;
   plan.contentItems=applySections.content?await resolveSelectedContent(parsed.selectedContent):[];
-  await game.settings.set(MODULE_ID, "defaults", clientDefaultsFrom(plan.config));
+  await resolveActionAndSpellItems(plan,actor,applySections);
+  plan.openActorSource=dialogBaselines.get(form);
   const result=await applyPlan(actor, plan, { sections: applySections });
-  if(applySections.foundation)form.dispatchEvent(new Event("mf-statblock-saved"));
+  dialogBaselines.set(form,snapshotActor(actor));
+  await game.settings.set(MODULE_ID, "defaults", clientDefaultsFrom(actor.getFlag(MODULE_ID,"forgeConfig")??plan.config));
+  form.dispatchEvent(new CustomEvent("mf-sections-saved",{detail:[...(applySections.build||applySections.foundation?["statblock"]:[]),...(applySections.boosts||applySections.content?["traits"]:[]),...(applySections.spellcasting?["spellcasting"]:[]),...(applySections.attacks||applySections.otherActions?["combat"]:[])]}));
   return result;
 }
 
@@ -1385,7 +1446,7 @@ export async function openForge(targetActor = null) {
     config.foundation.acEquipment={armor:"",shield:""};
     reconcileLiveFoundation(actor, config);
     const existingSpellAbility=actor._source?.system?.attributes?.spellcasting??actor.system?.attributes?.spellcasting;
-    if(["int","wis","cha"].includes(existingSpellAbility)&&!actorForgeConfig?.foundation?.castingAbility)config.foundation.castingAbility=existingSpellAbility;
+    if(["int","wis","cha"].includes(existingSpellAbility))config.foundation.castingAbility=existingSpellAbility;
     // Existing generated boosts are a migration aid for actors forged before
     // Monster Forge remembered client selections. Once the setting contains
     // an explicit selection map (including an empty one), the user's saved
@@ -1394,6 +1455,19 @@ export async function openForge(targetActor = null) {
       config.boosts = restoreBoostConfig(actor, config.boosts);
     }
     if (!actorForgeConfig && config.followCrAttacks) config = applyRecommendedAttacks(config, config.cr);
+    config.combat=migrateCombat(config);
+    config.spellcasting=readSpellcasting(actor,actorForgeConfig?.spellcasting);
+    // Pre-2.4 spells imported through Traits are adopted by the Spellcasting
+    // tab without duplicating the actor's previously generated spell Item.
+    const retainedContent=[];
+    for(const uuid of config.selectedContent??[]){
+      try{const item=await fromUuid(uuid);
+        if(item?.type==="spell"){if(!config.spellcasting.spells.some(s=>s.uuid===uuid))config.spellcasting.spells.push({uuid,name:item.name,level:item.system.level,method:"preserve",uses:1,recovery:"lr",recharge:""});continue;}
+      }catch{}
+      retainedContent.push(uuid);
+    }
+    config.selectedContent=retainedContent;
+
     const context = await buildContext(actor, config);
     const render = foundry.applications.handlebars?.renderTemplate ?? globalThis.renderTemplate;
     const content = await render(`modules/${MODULE_ID}/templates/forge-dialog.hbs`, context);
@@ -1416,6 +1490,7 @@ export async function openForge(targetActor = null) {
             try {
               const result = await applyForgeSelection(button.form, actor);
               const actions = [];
+              if (result.updated) actions.push("updated "+result.updated+" existing Item(s)");
               if (result.created.length) actions.push(`added ${result.created.length} Item(s)`);
               if (result.actorUpdated) actions.push("updated enabled actor fields");
               if (result.replaced) actions.push(`replaced ${result.replaced} generated Item(s)`);
@@ -1487,6 +1562,7 @@ function clientDefaultsFrom(config) {
   delete defaults.selectedContent;
   delete defaults.customTraits;
   delete defaults.npcFields;
+  delete defaults.combat;delete defaults.spellcasting;delete defaults.boosts;delete defaults.overwriteEdited;
   // Optional attack renames belong to the current forge session or an
   // explicitly saved profile, not the global client defaults.
   if (defaults.primary) defaults.primary.name = "";
@@ -1520,6 +1596,7 @@ export async function createNpcFromScratch() {
     config.accuracyMode = "actor";
     config.saveDcMode = "actor";
     config = applyRecommendedAttacks(config, config.cr);
+    config.combat=migrateCombat({...config,combat:undefined});config.spellcasting=normalizeSpellcasting({mode:"preserve",level:1});
     const draft = emptyNpcDraft();
     const context = await buildContext(draft, config, true);
     context.identity.name = "New Creature";
@@ -1576,6 +1653,7 @@ export async function createNpcFromScratch() {
               const seen = new Set(manualItems.map((item) => item.flags?.[MODULE_ID]?.sourceUuid));
               plan.contentItems = [...manualItems, ...speciesItems.filter((item) => !seen.has(item.flags?.[MODULE_ID]?.sourceUuid))];
               if(parsed.sections.content)plan.config.selectedContent = [...new Set(plan.contentItems.map(item=>item.flags?.[MODULE_ID]?.sourceUuid).filter(Boolean))];
+              await resolveActionAndSpellItems(plan,created,parsed.sections);
               await applyPlan(created, plan);
               await created.setFlag(MODULE_ID, "identity", {
                 creatureType,
@@ -1728,4 +1806,43 @@ async function loadSpeciesTraitItems(species) {
     }
   }
   return result;
+}
+
+async function resolveActionAndSpellItems(plan,actor,sections){
+  plan.referenceItems=new Map();plan.spellItems=[];
+  for(const spell of sections.spellcasting?plan.config.spellcasting?.spells??[]:[]){
+    const item=await fromUuid(spell.uuid);if(!item||item.type!=="spell")throw Error("Spell unavailable: "+spell.name);
+    referencedItems.set(spell.uuid,item);plan.spellItems.push(prepareSpellItem(item.toObject(),spell));
+  }
+  for(const row of plan.combat?.rows??[]){
+    if(row.kind!=="reference")continue;
+    const item=await fromUuid(row.sourceUuid);if(!item||item.documentName!=="Item")throw Error("Combat Item unavailable: "+row.name);
+    referencedItems.set(row.sourceUuid,item);plan.referenceItems.set(row.sourceUuid,item.toObject());
+  }
+}
+function updateChangeReview(root,actor,plan){
+  const dest=root.querySelector("[data-change-review]");if(!dest)return;dest.replaceChildren();
+  const source=actor._source??actor,sections=plan.config.sections;
+  let update={};
+  try{update=buildFoundationActorUpdate(actor,plan.foundation,sections,plan.config.npcFields,plan.identity);
+    if(sections.spellcasting&&plan.config.spellcasting)Object.assign(update,buildSpellcastingUpdate(actor,plan.config.spellcasting,plan.spellcastingAbility));
+  }catch(error){dest.textContent=error.message;return;}
+  const get=(obj,path)=>path.split(".").reduce((v,k)=>v?.[k],obj);
+  const display=v=>v==null?"—":Array.isArray(v)?v.join(", "):typeof v==="object"?JSON.stringify(v):String(v);
+  const row=(label,value)=>{const d=document.createElement("div");d.className="mf-change-row";const a=document.createElement("strong");a.textContent=label;const b=document.createElement("span");b.textContent=value;d.append(a,b);dest.append(d);};
+  for(const [key,value] of Object.entries(update)){const before=get(source,key);if(JSON.stringify(before)===JSON.stringify(value))continue;if(key.startsWith("flags."))continue;const label=key.replace(/^system\./,"").replaceAll("."," · ");row(label,display(before)+" → "+display(value));}
+  if(sections.attacks||sections.otherActions){
+    const existing=getGeneratedItems(actor).filter(i=>["attack","other-action","tertiary","multiattack"].includes(i.getFlag(MODULE_ID,"kind")));const desired=plan.combat?.rows??[];
+    for(const a of desired)row(a.name,existing.some(i=>(i.getFlag(MODULE_ID,"actionId")??i.getFlag(MODULE_ID,"role"))===a.id)?"Update if changed":"Add");
+    if(plan.config.applyMode==="replace")for(const i of existing.filter(i=>i.getFlag(MODULE_ID,"kind")!=="multiattack"&&!desired.some(a=>a.id===(i.getFlag(MODULE_ID,"actionId")??i.getFlag(MODULE_ID,"role")))))row(i.name,"Remove generated Item");
+  }
+  if(sections.spellcasting)for(const s of plan.config.spellcasting?.spells??[])row(s.name,"Add or update spell");
+  if(sections.boosts||sections.spellcasting)for(const trait of plan.config.customTraits??[])if(sections[customTraitSection(trait)])row(trait.name,"Add or update modifier trait");
+  for(const boost of plan.boosts?.applied??[])row(boost.displayName??boost.name,"Add or update library trait");
+  if(sections.content)for(const uuid of plan.config.selectedContent??[])row(referencedItems.get(uuid)?.name??uuid,"Add or update imported Item");
+  if(plan.config.applyMode==="replace")for(const i of generatedItemsForSections(actor,sections)){
+    const digest=i.getFlag(MODULE_ID,"appliedDigest");
+    if(digest&&actualDigest(i.toObject())!==digest)row(i.name,"Externally edited · protected from destructive update");
+  }
+  if(!dest.childElementCount)row("No actor field changes","Enabled traits and actions are checked on apply");
 }

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.4.0 — Action builder, safe editing and spellcasting
+
+- Editable action rows and named AND routines; different routines are alternatives. Add, copy, reorder and edit attacks, utility, on-hit, bonus, reaction, legendary and 2014 lair actions. Legacy profiles migrate automatically.
+- Shared legendary-point budgeting and native resource writes, corrected mutually exclusive main actions and signed damage-formula estimation.
+- Stable generated Item identities, activity/effect ID reconciliation, external-edit protection, tab-scoped saved configuration, proposed changes and transaction undo.
+- Native effective caster level, spell slot overrides and restoration, compendium spell selection and per-spell native casting method, uses and recharge. Browse untagged Items and preserve their source activities and automation. Include referenced spells in combat estimates.
+- The damage preview remains an estimate, not a full combat simulation; conditional automation and external systems are not simulated.
+
 ## 2.3.0 — Traits and spellcasting groundwork
 
 - Dynamic ability-modifier and proficiency bonuses for native roll formulas, including Intelligence to initiative. Live draft calculations follow score changes.

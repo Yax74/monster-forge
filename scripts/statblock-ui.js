@@ -423,6 +423,7 @@ export function installStatblockControls(root,form,{preview,activate,readConfig}
     const Picker=globalThis.foundry?.applications?.apps?.FilePicker?.implementation??globalThis.FilePicker;
     if(Picker)new Picker({type:"image",current:field.value,callback:value=>{field.value=value;preview();}}).browse();
   });
+  form.addEventListener("mf-import-item",e=>{const item=e.detail;const match=[...form.querySelectorAll("input[name='content.items']")].find(el=>el.value===item.uuid);if(match)match.checked=true;else addImportedItem(root,item.uuid,item.name,item.system?.description?.value,item.img);preview();});
   const dropped=root.querySelector("[data-sheet-drop]");
   if(dropped){
     dropped.addEventListener("dragover",e=>{e.preventDefault();e.dataTransfer.dropEffect="copy";});
